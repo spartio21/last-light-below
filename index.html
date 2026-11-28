@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Last Light Below — Étape 2</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: #161a20;
+      --border: #2c333f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --cave-wall: #09090b;
+      --danger: #ef4444;
+      --ok: #22c55e;
+      --highlight: rgba(245, 158, 11, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      z-index: 10;
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+
+    .stats { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .badge {
+      background: #222730;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .badge span { color: var(--accent); }
+
+    /* Barre d'équipe */
+    #team-bar {
+      background: #11151b;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 14px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      z-index: 10;
+    }
+
+    .explorer-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      min-width: 155px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .explorer-card.active {
+      border-color: var(--accent);
+      background: #1e242e;
+    }
+    .explorer-card.dead {
+      opacity: 0.45;
+      border-color: var(--danger);
+      cursor: not-allowed;
+    }
+
+    .explorer-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+    .explorer-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .hp-val { color: var(--ok); font-weight: 700; }
+    .hp-val.low { color: var(--danger); }
+
+    #viewport {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      touch-action: none;
+      cursor: grab;
+      background: radial-gradient(circle at center, #141820 0%, #07080a 100%);
+    }
+    #viewport:active { cursor: grabbing; }
+
+    #board {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform-origin: 0 0;
+    }
+
+    .tile {
+      position: absolute;
+      width: 90px;
+      height: 90px;
+      background: var(--cave-wall);
+      border: 1px solid #1f242d;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tile svg { width: 100%; height: 100%; display: block; }
+    .tile-label {
+      position: absolute;
+      bottom: 4px;
+      width: 100%;
+      text-align: center;
+      font-size: 10px;
+      font-weight: bold;
+      color: #fff;
+      text-shadow: 0 1px 3px #000;
+      pointer-events: none;
+    }
+
+    .slot {
+      position: absolute;
+      width: 90px;
+      height: 90px;
+      border: 2px dashed rgba(245, 158, 11, 0.45);
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.06);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent);
+      font-size: 22px;
+    }
+    .slot:hover { background: var(--highlight); }
+
+    .pawn {
+      position: absolute;
+      width: 26px;
+      height: 26px;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      transition: left 0.22s ease, top 0.22s ease, transform 0.15s ease;
+      z-index: 5;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 1px 2px #000;
+    }
+    .pawn.active {
+      box-shadow: 0 0 0 3px var(--accent), 0 0 14px rgba(245, 158, 11, 0.85);
+      transform: translate(-50%, -50%) scale(1.15);
+      z-index: 6;
+    }
+    .pawn.dead { opacity: 0.35; filter: grayscale(1); }
+
+    footer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      z-index: 10;
+      flex-wrap: wrap;
+    }
+
+    #preview-box { display: flex; align-items: center; gap: 10px; }
+    #preview-tile {
+      width: 52px;
+      height: 52px;
+      background: var(--cave-wall);
+      border: 2px solid var(--accent);
+      border-radius: 6px;
+    }
+
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    button {
+      background: #272e3a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button:hover { background: #323b4a; }
+    button.primary { background: var(--accent); color: #000; border-color: var(--accent); }
+    button.primary:hover { background: #fbbf24; }
+    button.heal { background: #166534; border-color: #22c55e; color: #fff; }
+    button.heal:hover { background: #15803d; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    #log {
+      position: fixed;
+      top: 104px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(9, 11, 15, 0.9);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      pointer-events: none;
+      border: 1px solid var(--border);
+      z-index: 20;
+      max-width: 92vw;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="stats">
+    <div class="badge">Tour : <span id="turn-count">1</span></div>
+    <div class="badge">PA : <span id="ap-count">2</span></div>
+    <div class="badge">Pioche : <span id="deck-count">64</span></div>
+  </div>
+  <div style="display:flex; gap:8px;">
+    <button onclick="centerCamera()">Centrer</button>
+    <button onclick="initGame()">Nouvelle partie</button>
+  </div>
+</header>
+
+<div id="team-bar"></div>
+
+<div id="log">Bienvenue dans Last Light Below. Sélectionne un spéléologue et explore la grotte.</div>
+
+<div id="viewport">
+  <div id="board"></div>
+</div>
+
+<footer>
+  <div id="preview-box">
+    <div id="preview-tile"></div>
+    <div>
+      <div style="font-size:11px; color:var(--muted);">Tuile piochée :</div>
+      <div id="preview-name" style="font-weight:700; font-size:13px;">-</div>
+    </div>
+  </div>
+  <div class="controls">
+    <button id="btn-heal" class="heal" onclick="useHealSkill()">Soigner (1 PA)</button>
+    <button id="btn-rotate" onclick="rotatePreview()">Pivoter (R)</button>
+    <button class="primary" onclick="endTurn()">Fin de tour</button>
+  </div>
+</footer>
+
+<script>
+  const TILE_SIZE = 90;
+  // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
+  const DIRS = [
+    { dx: 0, dy: -1, opp: 2 },
+    { dx: 1, dy: 0, opp: 3 },
+    { dx: 0, dy: 1, opp: 0 },
+    { dx: -1, dy: 0, opp: 1 }
+  ];
+
+  const TILE_TYPES = [
+    { type: 'Carrefour', exits: [1, 1, 1, 1], count: 10, color: '#3f3f46' },
+    { type: 'Couloir T', exits: [1, 1, 0, 1], count: 14, color: '#3f3f46' },
+    { type: 'Couloir Droit', exits: [1, 0, 1, 0], count: 10, color: '#3f3f46' },
+    { type: 'Virage', exits: [1, 1, 0, 0], count: 12, color: '#3f3f46' },
+    { type: 'Gaz Toxique', exits: [1, 1, 1, 0], count: 4, color: '#15803d', label: 'GAZ', hazard: 'gas' },
+    { type: 'Eau Profonde', exits: [1, 0, 1, 1], count: 4, color: '#1d4ed8', label: 'EAU', hazard: 'water' },
+    { type: 'Éboulement', exits: [1, 1, 0, 1], count: 4, color: '#b45309', label: 'ROCHE', hazard: 'rock' },
+    { type: 'Gouffre (Corde)', exits: [1, 0, 1, 0], count: 3, color: '#7e22ce', label: 'CORDE', hazard: 'rope' },
+    { type: 'Toboggan', exits: [1, 1, 0, 0], count: 3, color: '#0e7490', label: 'GLISSE', hazard: 'slide' }
+  ];
+
+  const ROSTER_TEMPLATE = [
+    {
+      id: 'scout',
+      name: 'Éclaireur',
+      short: 'É',
+      color: '#3b82f6',
+      hp: 4,
+      maxHp: 4,
+      maxAp: 3,
+      role: '3 PA / tour'
+    },
+    {
+      id: 'medic',
+      name: 'Médecin',
+      short: 'M',
+      color: '#10b981',
+      hp: 4,
+      maxHp: 4,
+      maxAp: 2,
+      role: 'Soigne +2 PV'
+    },
+    {
+      id: 'breaker',
+      name: 'Démolisseur',
+      short: 'D',
+      color: '#f97316',
+      hp: 5,
+      maxHp: 5,
+      maxAp: 2,
+      role: '5 PV · Roche -1 PA'
+    }
+  ];
+
+  let deck = [];
+  let grid = {};
+  let currentTile = null;
+  let currentRotation = 0;
+  let explorers = [];
+  let activeIndex = 0;
+  let turn = 1;
+  let gameOver = false;
+
+  let cam = { x: 0, y: 0, scale: 1 };
+  let isDragging = false, startDrag = { x: 0, y: 0 };
+
+  function initGame() {
+    deck = [];
+    TILE_TYPES.forEach(t => {
+      for (let i = 0; i < t.count; i++) {
+        deck.push({ ...t, exits: [...t.exits] });
+      }
+    });
+    shuffle(deck);
+
+    const exitTile = { type: 'SORTIE', exits: [1, 1, 1, 1], color: '#eab308', label: 'SORTIE' };
+    const insertPos = Math.floor(Math.random() * 6);
+    deck.splice(insertPos, 0, exitTile);
+
+    grid = {
+      "0,0": {
+        x: 0, y: 0,
+        type: 'Départ',
+        exits: [1, 1, 1, 1],
+        rotation: 0,
+        color: '#52525b',
+        label: 'DÉPART'
+      }
+    };
+
+    explorers = ROSTER_TEMPLATE.map((tpl, idx) => ({
+      ...tpl,
+      x: 0,
+      y: 0,
+      ap: tpl.maxAp,
+      offsetIndex: idx
+    }));
+
+    activeIndex = 0;
+    turn = 1;
+    gameOver = false;
+    cam = { x: 0, y: 0, scale: 1 };
+    updateBoardTransform();
+
+    drawNextTile();
+    setLog("Partie lancée : atteignez la SORTIE sans perdre toute votre équipe.");
+    render();
+  }
+
+  function shuffle(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+  }
+
+  function getActiveExplorer() {
+    return explorers[activeIndex];
+  }
+
+  function selectExplorer(idx) {
+    if (gameOver) return;
+    if (explorers[idx].hp <= 0) {
+      setLog(`${explorers[idx].name} est hors d'état de nuire.`);
+      return;
+    }
+    activeIndex = idx;
+    setLog(`${explorers[idx].name} sélectionné (${explorers[idx].ap} PA).`);
+    render();
+  }
+
+  function drawNextTile() {
+    if (deck.length === 0) {
+      currentTile = null;
+      document.getElementById('preview-name').textContent = "Pioche vide";
+      document.getElementById('preview-tile').innerHTML = "";
+      return;
+    }
+    currentTile = deck.pop();
+    currentRotation = 0;
+    updatePreview();
+  }
+
+  function getRotatedExits(exits, rot) {
+    const res = [...exits];
+    for (let i = 0; i < rot; i++) {
+      res.unshift(res.pop());
+    }
+    return res;
+  }
+
+  function rotatePreview() {
+    if (!currentTile) return;
+    currentRotation = (currentRotation + 1) % 4;
+    updatePreview();
+  }
+
+  function updatePreview() {
+    if (!currentTile) return;
+    document.getElementById('preview-name').textContent = currentTile.type;
+    document.getElementById('preview-tile').innerHTML = createTileSVG(currentTile, currentRotation);
+  }
+
+  function createTileSVG(tile, rot) {
+    const exits = getRotatedExits(tile.exits, rot);
+    const c = tile.color || '#3f3f46';
+    let paths = `<rect x="28" y="28" width="34" height="34" rx="6" fill="${c}" />`;
+    if (exits[0]) paths += `<rect x="33" y="0" width="24" height="35" fill="${c}" />`;
+    if (exits[1]) paths += `<rect x="55" y="33" width="35" height="24" fill="${c}" />`;
+    if (exits[2]) paths += `<rect x="33" y="55" width="24" height="35" fill="${c}" />`;
+    if (exits[3]) paths += `<rect x="0" y="33" width="35" height="24" fill="${c}" />`;
+    return `<svg viewBox="0 0 90 90">${paths}</svg>`;
+  }
+
+  function setLog(msg) {
+    document.getElementById('log').textContent = msg;
+  }
+
+  function applyTileEntryEffect(exp, tile) {
+    if (tile.hazard === 'gas') {
+      damageExplorer(exp, 1, `${exp.name} respire du gaz toxique (-1 PV) !`);
+    } else if (tile.type === 'SORTIE') {
+      setLog(`🎉 ${exp.name} a trouvé la SORTIE !`);
+    }
+  }
+
+  function damageExplorer(exp, amount, reason) {
+    exp.hp = Math.max(0, exp.hp - amount);
+    if (exp.hp === 0) {
+      exp.ap = 0;
+      setLog(`☠️ ${exp.name} est tombé à 0 PV !`);
+      const nextAlive = explorers.findIndex(e => e.hp > 0);
+      if (nextAlive === -1) {
+        gameOver = true;
+        setLog("💀 Tous les spéléologues sont hors combat. Partie perdue.");
+      } else if (explorers[activeIndex].hp <= 0) {
+        activeIndex = nextAlive;
+      }
+    } else {
+      setLog(reason);
+    }
+  }
+
+  function getMoveCost(exp, targetTile) {
+    let cost = 1;
+    if (targetTile.hazard === 'water') cost += 1;
+    if (targetTile.hazard === 'rock') {
+      cost += (exp.id === 'breaker') ? 1 : 2;
+    }
+    return cost;
+  }
+
+  function canPlaceTile(nx, ny) {
+    const exp = getActiveExplorer();
+    if (!currentTile || !exp || exp.hp <= 0) return false;
+    const candidateExits = getRotatedExits(currentTile.exits, currentRotation);
+
+    for (let d = 0; d < 4; d++) {
+      const adjX = nx + DIRS[d].dx;
+      const adjY = ny + DIRS[d].dy;
+      const neighbor = grid[`${adjX},${adjY}`];
+      if (neighbor && adjX === exp.x && adjY === exp.y) {
+        const neighborExits = getRotatedExits(neighbor.exits, neighbor.rotation);
+        if (candidateExits[d] === 1 && neighborExits[DIRS[d].opp] === 1) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function handleSlotClick(nx, ny) {
+    if (gameOver) return;
+    const exp = getActiveExplorer();
+    if (exp.ap < 1) {
+      setLog(`${exp.name} n'a plus assez de PA.`);
+      return;
+    }
+    if (!canPlaceTile(nx, ny)) {
+      setLog("Faites pivoter la tuile (R) pour aligner un passage avec le personnage.");
+      return;
+    }
+
+    const placed = {
+      ...currentTile,
+      x: nx,
+      y: ny,
+      rotation: currentRotation
+    };
+    grid[`${nx},${ny}`] = placed;
+
+    exp.x = nx;
+    exp.y = ny;
+    exp.ap -= 1;
+
+    setLog(`${exp.name} explore "${placed.type}" (-1 PA).`);
+    applyTileEntryEffect(exp, placed);
+
+    drawNextTile();
+    render();
+  }
+
+  function handleTileClick(tx, ty) {
+    if (gameOver) return;
+    const exp = getActiveExplorer();
+    if (tx === exp.x && ty === exp.y) return;
+
+    const dx = tx - exp.x;
+    const dy = ty - exp.y;
+    const dirIndex = DIRS.findIndex(d => d.dx === dx && d.dy === dy);
+    if (dirIndex === -1) {
+      setLog("Déplacement uniquement vers une tuile adjacente.");
+      return;
+    }
+
+    const currObj = grid[`${exp.x},${exp.y}`];
+    const targObj = grid[`${tx},${ty}`];
+    const currExits = getRotatedExits(currObj.exits, currObj.rotation);
+    const targExits = getRotatedExits(targObj.exits, targObj.rotation);
+
+    if (currExits[dirIndex] !== 1 || targExits[DIRS[dirIndex].opp] !== 1) {
+      setLog("Passage bloqué entre ces deux tuiles.");
+      return;
+    }
+
+    const cost = getMoveCost(exp, targObj);
+    if (exp.ap < cost) {
+      setLog(`${cost} PA requis pour entrer ici (${exp.ap} PA disponibles).`);
+      return;
+    }
+
+    exp.x = tx;
+    exp.y = ty;
+    exp.ap -= cost;
+    setLog(`${exp.name} avance vers ${targObj.type} (-${cost} PA).`);
+    applyTileEntryEffect(exp, targObj);
+    render();
+  }
+
+  function useHealSkill() {
+    if (gameOver) return;
+    const exp = getActiveExplorer();
+    if (exp.ap < 1) {
+      setLog("Pas assez de PA pour soigner.");
+      return;
+    }
+
+    const healAmount = (exp.id === 'medic') ? 2 : 1;
+    const target = explorers.find(e => e.hp > 0 && e.x === exp.x && e.y === exp.y && e.hp < e.maxHp);
+    if (!target) {
+      setLog("Aucun spéléologue blessé sur cette tuile.");
+      return;
+    }
+
+    exp.ap -= 1;
+    target.hp = Math.min(target.maxHp, target.hp + healAmount);
+    setLog(`${exp.name} soigne ${target.name} (+${healAmount} PV).`);
+    render();
+  }
+
+  function endTurn() {
+    if (gameOver) return;
+    turn++;
+
+    // Effets de fin de tour sur les tuiles de gaz
+    explorers.forEach(exp => {
+      if (exp.hp > 0) {
+        const tile = grid[`${exp.x},${exp.y}`];
+        if (tile && tile.hazard === 'gas') {
+          damageExplorer(exp, 1, `${exp.name} subit encore le gaz (-1 PV) !`);
+        }
+      }
+    });
+
+    if (gameOver) {
+      render();
+      return;
+    }
+
+    explorers.forEach(exp => {
+      if (exp.hp > 0) exp.ap = exp.maxAp;
+    });
+
+    if (explorers[activeIndex].hp <= 0) {
+      const alive = explorers.findIndex(e => e.hp > 0);
+      if (alive !== -1) activeIndex = alive;
+    }
+
+    setLog(`Tour ${turn} — PA restaurés pour l'équipe.`);
+    render();
+  }
+
+  function getPawnOffset(index) {
+    const offsets = [
+      { ox: -12, oy: -10 },
+      { ox: 12, oy: -10 },
+      { ox: 0, oy: 12 }
+    ];
+    return offsets[index % offsets.length];
+  }
+
+  function render() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+
+    Object.values(grid).forEach(tile => {
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
+      el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
+      el.innerHTML = createTileSVG(tile, tile.rotation) +
+        (tile.label ? `<div class="tile-label">${tile.label}</div>` : '');
+      el.onclick = () => handleTileClick(tile.x, tile.y);
+      board.appendChild(el);
+    });
+
+    const exp = getActiveExplorer();
+    if (!gameOver && exp && exp.hp > 0 && exp.ap >= 1 && currentTile) {
+      const pTile = grid[`${exp.x},${exp.y}`];
+      const pExits = getRotatedExits(pTile.exits, pTile.rotation);
+      for (let d = 0; d < 4; d++) {
+        if (pExits[d] === 1) {
+          const nx = exp.x + DIRS[d].dx;
+          const ny = exp.y + DIRS[d].dy;
+          if (!grid[`${nx},${ny}`]) {
+            const slot = document.createElement('div');
+            slot.className = 'slot';
+            slot.style.left = `${nx * TILE_SIZE - TILE_SIZE / 2}px`;
+            slot.style.top = `${ny * TILE_SIZE - TILE_SIZE / 2}px`;
+            slot.textContent = '+';
+            slot.onclick = () => handleSlotClick(nx, ny);
+            board.appendChild(slot);
+          }
+        }
+      }
+    }
+
+    explorers.forEach((p, idx) => {
+      const off = getPawnOffset(idx);
+      const pawn = document.createElement('div');
+      pawn.className = `pawn ${idx === activeIndex ? 'active' : ''} ${p.hp <= 0 ? 'dead' : ''}`;
+      pawn.style.background = p.color;
+      pawn.style.left = `${p.x * TILE_SIZE + off.ox}px`;
+      pawn.style.top = `${p.y * TILE_SIZE + off.oy}px`;
+      pawn.textContent = p.short;
+      pawn.onclick = (e) => {
+        e.stopPropagation();
+        selectExplorer(idx);
+      };
+      board.appendChild(pawn);
+    });
+
+    // Barre d'équipe
+    const teamBar = document.getElementById('team-bar');
+    teamBar.innerHTML = '';
+    explorers.forEach((p, idx) => {
+      const card = document.createElement('div');
+      card.className = `explorer-card ${idx === activeIndex ? 'active' : ''} ${p.hp <= 0 ? 'dead' : ''}`;
+      card.onclick = () => selectExplorer(idx);
+      card.innerHTML = `
+        <div class="explorer-top">
+          <span><i class="dot" style="background:${p.color}"></i>${p.name}</span>
+          <span class="hp-val ${p.hp <= 1 ? 'low' : ''}">${p.hp}/${p.maxHp} PV</span>
+        </div>
+        <div class="explorer-meta">
+          <span>${p.role}</span>
+          <span>${p.ap}/${p.maxAp} PA</span>
+        </div>
+      `;
+      teamBar.appendChild(card);
+    });
+
+    document.getElementById('turn-count').textContent = turn;
+    document.getElementById('ap-count').textContent = exp ? `${exp.ap}/${exp.maxAp}` : '0';
+    document.getElementById('deck-count').textContent = deck.length;
+    document.getElementById('btn-heal').disabled = gameOver || !exp || exp.hp <= 0 || exp.ap < 1;
+  }
+
+  const viewport = document.getElementById('viewport');
+  const boardEl = document.getElementById('board');
+
+  function updateBoardTransform() {
+    boardEl.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})`;
+  }
+
+  function centerCamera() {
+    const exp = getActiveExplorer();
+    if (!exp) return;
+    cam.x = -exp.x * TILE_SIZE * cam.scale;
+    cam.y = -exp.y * TILE_SIZE * cam.scale;
+    updateBoardTransform();
+  }
+
+  viewport.addEventListener('pointerdown', e => {
+    if (e.target.classList.contains('slot') || e.target.closest('.tile') || e.target.classList.contains('pawn')) return;
+    isDragging = true;
+    startDrag = { x: e.clientX - cam.x, y: e.clientY - cam.y };
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!isDragging) return;
+    cam.x = e.clientX - startDrag.x;
+    cam.y = e.clientY - startDrag.y;
+    updateBoardTransform();
+  });
+
+  window.addEventListener('pointerup', () => isDragging = false);
+
+  viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+    cam.scale = Math.min(Math.max(0.4, cam.scale * zoomFactor), 2.5);
+    updateBoardTransform();
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'r') rotatePreview();
+  });
+
+  initGame();
+</script>
+</body>
+</html>
