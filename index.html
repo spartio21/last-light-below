@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v0.7.0</title>
+  <title>Last Light Below — v0.8.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -194,7 +194,6 @@
       border: 1px solid rgba(255,255,255,0.2);
     }
 
-    /* Dés affichés sur les tuiles Éboulement */
     .tile-dice-pair {
       position: absolute;
       top: 4px;
@@ -296,7 +295,7 @@
       color: #fca5a5;
     }
 
-    /* Pop-ups (Action et Lancer de dé) */
+    /* Pop-ups */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -312,7 +311,7 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
-      max-width: 350px;
+      max-width: 360px;
       width: 100%;
       box-shadow: 0 16px 38px rgba(0, 0, 0, 0.7);
       text-align: center;
@@ -320,6 +319,59 @@
     .modal-card h3 { font-size: 15px; margin-bottom: 6px; color: var(--accent); }
     .modal-card p { font-size: 12px; color: var(--muted); margin-bottom: 14px; line-height: 1.45; }
     .modal-actions { display: flex; flex-direction: column; gap: 8px; }
+
+    /* Carte de danger animée */
+    .danger-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin: 10px auto 14px;
+      height: 112px;
+    }
+    .danger-slot-card {
+      width: 196px;
+      height: 98px;
+      border-radius: 12px;
+      background: linear-gradient(145deg, #2b1215, #14090b);
+      border: 2px solid #ef4444;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 10px;
+      box-shadow: 0 10px 24px rgba(127, 29, 29, 0.45);
+      transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .danger-slot-card.spinning {
+      animation: dangerPulse 0.16s infinite alternate;
+      border-color: var(--accent);
+    }
+    .danger-slot-card.locked {
+      transform: scale(1.04);
+      border-color: #f87171;
+      box-shadow: 0 0 22px rgba(239, 68, 68, 0.75);
+    }
+    @keyframes dangerPulse {
+      0% { transform: translateY(-2px) scale(0.98); }
+      100% { transform: translateY(2px) scale(1.02); }
+    }
+    .danger-card-kind {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #fca5a5;
+      font-weight: 700;
+    }
+    .danger-card-title {
+      font-size: 18px;
+      font-weight: 900;
+      color: #fff;
+    }
+    .danger-card-sub {
+      font-size: 11px;
+      color: #fecaca;
+    }
 
     .dice-stage {
       display: flex;
@@ -452,7 +504,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v0.7.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v0.8.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -476,7 +528,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v0.7.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v0.8.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -492,6 +544,24 @@
       <button class="primary" onclick="beginTilePlacement('explore')">Explorer (1 PA) — Révéler, orienter et avancer</button>
       <button onclick="beginTilePlacement('discover')">Découvrir (1 PA) — Révéler et orienter sans avancer</button>
       <button onclick="closeActionModal()">Annuler</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pop-up : Tirage animé du Danger de fin de tour -->
+<div id="danger-modal-backdrop" class="modal-backdrop">
+  <div class="modal-card">
+    <h3>Fin de tour — Tirage du Danger</h3>
+    <p id="danger-modal-desc">Défilement de la pile Danger...</p>
+    <div class="danger-stage">
+      <div id="danger-slot-card" class="danger-slot-card spinning">
+        <div class="danger-card-kind">Menace souterraine</div>
+        <div id="danger-slot-title" class="danger-card-title">...</div>
+        <div id="danger-slot-sub" class="danger-card-sub">Tirage en cours</div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button id="btn-apply-danger" class="primary" style="display:none;" onclick="applyDrawnDangerCard()">Appliquer le danger (Entrée)</button>
     </div>
   </div>
 </div>
@@ -516,7 +586,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.7.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.8.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -538,7 +608,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v0.7.0';
+  const APP_VERSION = 'v0.8.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -548,10 +618,23 @@
     { dx: -1, dy: 0, opp: 1 }
   ];
 
-  // Les 12 paires de dés des tuiles Éboulement
   const RUBBLE_DIE_PAIRS = [
     [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3],
     [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [4, 6]
+  ];
+
+  const DANGER_POOL_LABELS = [
+    { kind: 'tremor', title: 'Secousse', mult: 1, sub: 'Test de stabilité sur chaque spéléo' },
+    { kind: 'flood', title: 'Inondation', mult: 1, sub: 'Les zones Inondables se remplissent' },
+    { kind: 'gas', title: 'Gaz', mult: 1, sub: 'Émanations toxiques dans les galeries' },
+    { kind: 'rubble', title: 'Éboulement', mult: 1, sub: 'Lancer de dé sur les cases Éboulement' },
+    { kind: 'horror', title: 'Horreur', mult: 1, sub: 'Avancée et apparition d’Horreur' },
+    { kind: 'tremor', title: 'Secousse x2', mult: 2, sub: 'Double secousse sismique' },
+    { kind: 'flood', title: 'Inondation x2', mult: 2, sub: 'Double montée des eaux' },
+    { kind: 'gas', title: 'Gaz x2', mult: 2, sub: 'Double poussée de gaz' },
+    { kind: 'rubble', title: 'Éboulement x2', mult: 2, sub: 'Deux lancers d’éboulement' },
+    { kind: 'horror', title: 'Horreur x2', mult: 2, sub: 'Double menace d’Horreur' },
+    { kind: 'time_out', title: 'Temps écoulé', mult: 1, sub: 'Les ténèbres envahissent la caverne' }
   ];
 
   const CAVE_TILE_POOL = [
@@ -610,6 +693,12 @@
   let placingState = null;
   let runningState = null;
 
+  // Animation de tirage du Danger
+  let dangerSpinning = false;
+  let drawnDangerCard = null;
+  let dangerReadyToApply = false;
+  let dangerSpinTimer = null;
+
   // Gestion du pop-up de lancer de dé
   let diceQueue = [];
   let currentDiceRequest = null;
@@ -619,6 +708,10 @@
 
   let cam = { x: 0, y: 0, scale: 1 };
   let isDragging = false, startDrag = { x: 0, y: 0 };
+
+  function isModalOrAnimationBlocking() {
+    return Boolean(currentDiceRequest || dangerSpinning || dangerReadyToApply);
+  }
 
   function computeDieFace() {
     return Math.floor(Math.random() * 6) + 1;
@@ -632,7 +725,6 @@
   }
 
   function renderMiniDieHTML(val) {
-    // Grille 3x3 : indices 0..8
     const pipMap = {
       1: [4],
       2: [0, 8],
@@ -675,6 +767,11 @@
   }
 
   function initGame() {
+    if (dangerSpinTimer) {
+      clearInterval(dangerSpinTimer);
+      dangerSpinTimer = null;
+    }
+
     const diffSelect = document.getElementById('difficulty-select');
     const diff = diffSelect ? diffSelect.value : 'normal';
 
@@ -772,6 +869,9 @@
     pendingSlot = null;
     placingState = null;
     runningState = null;
+    dangerSpinning = false;
+    drawnDangerCard = null;
+    dangerReadyToApply = false;
     diceQueue = [];
     currentDiceRequest = null;
     diceRolling = false;
@@ -779,6 +879,7 @@
     onDiceBatchComplete = null;
 
     closeActionModal();
+    document.getElementById('danger-modal-backdrop').style.display = 'none';
     document.getElementById('dice-modal-backdrop').style.display = 'none';
     document.getElementById('time-out-badge').style.display = 'none';
 
@@ -886,6 +987,72 @@
     }
   }
 
+  // --- Animation de tirage du Danger en fin de tour ---
+  function getDangerMeta(card) {
+    const found = DANGER_POOL_LABELS.find(d => d.kind === card.kind && d.mult === card.mult);
+    return found ? found.sub : 'Événement de fin de tour';
+  }
+
+  function startDangerDrawAnimation(card) {
+    drawnDangerCard = card;
+    dangerSpinning = true;
+    dangerReadyToApply = false;
+
+    const backdrop = document.getElementById('danger-modal-backdrop');
+    const slotCard = document.getElementById('danger-slot-card');
+    const titleEl = document.getElementById('danger-slot-title');
+    const subEl = document.getElementById('danger-slot-sub');
+    const descEl = document.getElementById('danger-modal-desc');
+    const applyBtn = document.getElementById('btn-apply-danger');
+
+    slotCard.classList.remove('locked');
+    slotCard.classList.add('spinning');
+    descEl.textContent = 'Défilement de la pile Danger...';
+    applyBtn.style.display = 'none';
+    backdrop.style.display = 'flex';
+    render();
+
+    let idx = 0;
+    let ticks = 0;
+    const totalTicks = 14;
+
+    dangerSpinTimer = setInterval(() => {
+      ticks++;
+      const sample = DANGER_POOL_LABELS[idx % DANGER_POOL_LABELS.length];
+      idx++;
+      titleEl.textContent = sample.title;
+      subEl.textContent = sample.sub;
+
+      if (ticks >= totalTicks) {
+        clearInterval(dangerSpinTimer);
+        dangerSpinTimer = null;
+        dangerSpinning = false;
+        dangerReadyToApply = true;
+
+        slotCard.classList.remove('spinning');
+        slotCard.classList.add('locked');
+        titleEl.textContent = card.title;
+        subEl.textContent = getDangerMeta(card);
+        descEl.textContent = `Danger tiré pour le tour : ${card.title}.`;
+        applyBtn.style.display = 'block';
+        render();
+      }
+    }, 75);
+  }
+
+  function applyDrawnDangerCard() {
+    if (!dangerReadyToApply || !drawnDangerCard) return;
+    const card = drawnDangerCard;
+    drawnDangerCard = null;
+    dangerReadyToApply = false;
+    document.getElementById('danger-modal-backdrop').style.display = 'none';
+    render();
+
+    resolveDangerCard(card, () => {
+      startNextRoundAfterDanger();
+    });
+  }
+
   // --- Système de pop-up Lancer le dé ---
   function openDiceModalForRequest(req) {
     currentDiceRequest = req;
@@ -904,6 +1071,7 @@
     rollBtn.style.display = 'block';
     document.getElementById('btn-continue-die').style.display = 'none';
     document.getElementById('dice-modal-backdrop').style.display = 'flex';
+    render();
   }
 
   function enqueueDiceRolls(requests, onComplete) {
@@ -1050,7 +1218,7 @@
   }
 
   function startRunAction() {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1084,7 +1252,7 @@
   }
 
   function openActionModalForSlot(nx, ny) {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 1) {
@@ -1198,7 +1366,7 @@
   }
 
   function handleTileClick(tx, ty) {
-    if (gameOver || placingState || currentDiceRequest) return;
+    if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) {
       setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
@@ -1252,7 +1420,7 @@
   }
 
   function useOverexert() {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.overexerted) {
@@ -1266,7 +1434,7 @@
   }
 
   function useHealAction() {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1291,7 +1459,7 @@
   }
 
   function clearRubbleAction() {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1323,7 +1491,7 @@
   }
 
   function useHideAction() {
-    if (gameOver || placingState || runningState || currentDiceRequest) return;
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1371,7 +1539,7 @@
   }
 
   function finishCurrentExplorerTurn() {
-    if (gameOver || placingState || currentDiceRequest) return;
+    if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     runningState = null;
     const exp = getActiveExplorer();
     if (!exp) return;
@@ -1401,7 +1569,7 @@
   }
 
   function advanceIfNoApOrUnconscious() {
-    if (gameOver || currentDiceRequest) return;
+    if (gameOver || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp) return;
     if (!isConscious(exp) || (exp.ap <= 0 && !runningState && !placingState)) {
@@ -1668,9 +1836,7 @@
 
     if (dangerDeck.length > 0) {
       const card = dangerDeck.pop();
-      resolveDangerCard(card, () => {
-        startNextRoundAfterDanger();
-      });
+      startDangerDrawAnimation(card);
     } else {
       startNextRoundAfterDanger();
     }
@@ -1728,7 +1894,7 @@
       board.appendChild(pEl);
     }
 
-    if (!gameOver && !placingState && !runningState && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
+    if (!gameOver && !placingState && !runningState && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
       const pTile = grid[`${activeExp.x},${activeExp.y}`];
       if (pTile) {
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
@@ -1795,7 +1961,7 @@
       teamBar.appendChild(card);
     });
 
-    const canAct = !gameOver && !placingState && !runningState && !currentDiceRequest && activeExp && isConscious(activeExp);
+    const canAct = !gameOver && !placingState && !runningState && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
     document.getElementById('turn-count').textContent = turn;
     document.getElementById('active-name').textContent = activeExp ? activeExp.name : '-';
     document.getElementById('ap-count').textContent = activeExp && isConscious(activeExp) && !gameOver ? `${activeExp.ap}` : '0';
@@ -1862,6 +2028,19 @@
   }, { passive: false });
 
   window.addEventListener('keydown', e => {
+    if (dangerReadyToApply) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyDrawnDangerCard();
+      }
+      return;
+    }
+
+    if (dangerSpinning) {
+      if (e.key === 'Enter') e.preventDefault();
+      return;
+    }
+
     if (currentDiceRequest) {
       if (e.key === 'Enter') {
         e.preventDefault();
