@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.0.0</title>
+  <title>Last Light Below — v1.1.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -516,7 +516,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.0.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.1.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -540,7 +540,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.0.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.1.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -607,7 +607,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.0.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.1.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -637,7 +637,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.0.0';
+  const APP_VERSION = 'v1.1.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -657,7 +657,7 @@
     { kind: 'flood', title: 'Inondation', mult: 1, sub: 'Les zones Inondables se remplissent (1 PV si présent)' },
     { kind: 'gas', title: 'Gaz', mult: 1, sub: 'Émanations toxiques dans les galeries' },
     { kind: 'rubble', title: 'Éboulement', mult: 1, sub: 'Lancer de dé sur les cases Éboulement' },
-    { kind: 'horror', title: 'Horreur', mult: 1, sub: 'Avancée et apparition d’Horreur' },
+    { kind: 'horror', title: 'Horreur', mult: 1, sub: 'Apparition (<7 cases) et avancée des Horreurs' },
     { kind: 'tremor', title: 'Secousse x2', mult: 2, sub: 'Double secousse sismique' },
     { kind: 'flood', title: 'Inondation x2', mult: 2, sub: 'Double montée des eaux' },
     { kind: 'gas', title: 'Gaz x2', mult: 2, sub: 'Double poussée de gaz' },
@@ -1011,6 +1011,22 @@
     checkEndOfGameConditions();
   }
 
+  // Si un joueur se trouve sur la même case qu'une Horreur (ou passe dessus), il perd tous ses PV
+  function checkHorrorContactOnExplorer(exp) {
+    if (exp.escaped || exp.hp <= 0) return false;
+    const hit = horrors.some(h => h.x === exp.x && h.y === exp.y);
+    if (hit) {
+      exp.hp = 0;
+      exp.ap = 0;
+      runningState = null;
+      clearMovementModes();
+      setLog(`👹 ${exp.name} croise une Horreur et perd tous ses points de vie (0 PV) !`);
+      checkEndOfGameConditions();
+      return true;
+    }
+    return false;
+  }
+
   function checkEndOfGameConditions() {
     const remainingInCave = explorers.filter(e => !e.escaped);
     if (remainingInCave.length === 0) {
@@ -1186,6 +1202,11 @@
       return;
     }
 
+    if (checkHorrorContactOnExplorer(exp)) {
+      if (afterEffects) afterEffects();
+      return;
+    }
+
     if (tile.kind === 'gas' && gasSurgeActive) {
       damageExplorer(exp, 2, `☠️ ${exp.name} entre sur une tuile Gaz active (-2 PV) !`, 'gas');
     }
@@ -1222,7 +1243,6 @@
     return 0;
   }
 
-  // Calcule le coût en PA pour entrer sur targTile depuis fromTile
   function getStepCost(fromTile, targTile, dirIndex) {
     if (!fromTile || !targTile || dirIndex === -1) {
       return { ok: false, reason: "Déplacement uniquement vers une tuile adjacente." };
@@ -1822,6 +1842,62 @@
     return res;
   }
 
+  // Distance en nombre de cases (étapes sur un chemin viable sans traverser les murs)
+  function getViablePathDistance(fromX, fromY, toX, toY) {
+    if (fromX === toX && fromY === toY) return 0;
+    if (!grid[`${fromX},${fromY}`] || !grid[`${toX},${toY}`]) return Infinity;
+
+    const queue = [{ x: fromX, y: fromY, dist: 0 }];
+    const visited = new Set([`${fromX},${fromY}`]);
+
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      for (const n of getConnectedNeighbors(curr.x, curr.y)) {
+        const nextDist = curr.dist + 1;
+        if (n.x === toX && n.y === toY) return nextDist;
+        const key = `${n.x},${n.y}`;
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push({ x: n.x, y: n.y, dist: nextDist });
+        }
+      }
+    }
+    return Infinity;
+  }
+
+  function getNearestExplorerDistance(x, y, { requireVisible = false } = {}) {
+    const candidates = explorers.filter(e => {
+      if (e.escaped || e.hp <= 0) return false;
+      if (grid[`${e.x},${e.y}`]?.kind === 'exit') return false;
+      if (requireVisible && e.hiddenThisTurn) return false;
+      return true;
+    });
+    if (candidates.length === 0) return Infinity;
+
+    let minDist = Infinity;
+    for (const c of candidates) {
+      const d = getViablePathDistance(x, y, c.x, c.y);
+      if (d < minDist) minDist = d;
+    }
+    return minDist;
+  }
+
+  // À la fin du tour, avant de se déplacer, une Horreur disparaît si elle ne voit aucun joueur à une distance <= 7 cases
+  function despawnOutOfSightHorrorsBeforeMove() {
+    const beforeCount = horrors.length;
+    if (beforeCount === 0) return;
+
+    horrors = horrors.filter(h => {
+      const dist = getNearestExplorerDistance(h.x, h.y, { requireVisible: true });
+      return dist <= 7;
+    });
+
+    const removed = beforeCount - horrors.length;
+    if (removed > 0) {
+      setLog(`👻 ${removed} Horreur(s) disparait/disparaissent (aucun spéléologue visible à 7 cases ou moins).`);
+    }
+  }
+
   function findNearestTargetForHorror(h) {
     const candidates = explorers.filter(e =>
       !e.escaped &&
@@ -1834,7 +1910,7 @@
     let best = null;
     let bestDist = Infinity;
     for (const c of candidates) {
-      const d = Math.abs(c.x - h.x) + Math.abs(c.y - h.y);
+      const d = getViablePathDistance(h.x, h.y, c.x, c.y);
       if (d < bestDist) {
         bestDist = d;
         best = c;
@@ -1851,7 +1927,7 @@
     if (onSame) {
       onSame.hp = 0;
       onSame.ap = 0;
-      setLog(`👹 Une Horreur frappe ${onSame.name} qui tombe inconscient !`);
+      setLog(`👹 Une Horreur frappe ${onSame.name} qui perd tous ses PV !`);
       checkEndOfGameConditions();
       return;
     }
@@ -1868,7 +1944,7 @@
         if (hit) {
           hit.hp = 0;
           hit.ap = 0;
-          setLog(`👹 Une Horreur rejoint ${hit.name} qui tombe inconscient !`);
+          setLog(`👹 Une Horreur rejoint ${hit.name} qui perd tous ses PV !`);
           checkEndOfGameConditions();
         }
         return;
@@ -1885,44 +1961,52 @@
   }
 
   function runHorrorPhase() {
+    despawnOutOfSightHorrorsBeforeMove();
+    if (gameOver) return;
+
     for (const h of horrors) {
       if (gameOver) return;
       stepSingleHorror(h);
     }
   }
 
-  function spawnHorrorAtNearestHorrorTile() {
-    if (horrors.length >= 3) return null;
+  // Chaque lieu (tuile Horreur) à moins de 7 cases (< 7) d'un spéléologue via un chemin viable fait apparaître une Horreur,
+  // du lieu le plus proche d'un joueur au plus loin, dans la limite de 3 Horreurs.
+  function spawnHorrorsFromDangerCard() {
+    if (horrors.length >= 3) return;
+
     const horrorTiles = Object.values(grid).filter(t => t.kind === 'horror_tile');
-    if (horrorTiles.length === 0) return null;
+    if (horrorTiles.length === 0) return;
 
-    const conscious = explorers.filter(e => !e.escaped && e.hp > 0 && grid[`${e.x},${e.y}`]?.kind !== 'exit');
-    let chosenTile = horrorTiles[0];
+    const eligible = horrorTiles
+      .map(t => ({ tile: t, dist: getNearestExplorerDistance(t.x, t.y, { requireVisible: false }) }))
+      .filter(item => item.dist < 7)
+      .sort((a, b) => a.dist - b.dist);
 
-    if (conscious.length > 0) {
-      let bestDist = Infinity;
-      for (const ht of horrorTiles) {
-        const minD = Math.min(...conscious.map(c => Math.abs(ht.x - c.x) + Math.abs(ht.y - c.y)));
-        if (minD < bestDist) {
-          bestDist = minD;
-          chosenTile = ht;
+    if (eligible.length === 0) return;
+
+    let spawnedCount = 0;
+    for (const item of eligible) {
+      if (horrors.length >= 3) break;
+      const newH = { id: Date.now() + Math.random(), x: item.tile.x, y: item.tile.y };
+      horrors.push(newH);
+      spawnedCount++;
+
+      explorers.forEach(p => {
+        if (!p.escaped && p.hp > 0 && p.x === newH.x && p.y === newH.y) {
+          p.hp = 0;
+          p.ap = 0;
+          setLog(`👹 Apparition d'une Horreur : ${p.name} perd tous ses PV !`);
         }
-      }
+      });
+
+      checkEndOfGameConditions();
+      if (gameOver) break;
     }
 
-    const newH = { id: Date.now() + Math.random(), x: chosenTile.x, y: chosenTile.y };
-    horrors.push(newH);
-
-    explorers.forEach(p => {
-      if (!p.escaped && p.hp > 0 && p.x === newH.x && p.y === newH.y) {
-        p.hp = 0;
-        p.ap = 0;
-        setLog(`👹 Apparition d'une Horreur : ${p.name} tombe inconscient !`);
-      }
-    });
-
-    checkEndOfGameConditions();
-    return newH;
+    if (spawnedCount > 0 && !gameOver) {
+      setLog(`👹 ${spawnedCount} Horreur(s) apparue(s) (total : ${horrors.length}/3).`);
+    }
   }
 
   function startNextRoundAfterDanger() {
@@ -2041,8 +2125,8 @@
           }
         });
       } else if (card.kind === 'horror') {
-        runHorrorPhase();
-        if (!gameOver) spawnHorrorAtNearestHorrorTile();
+        spawnHorrorsFromDangerCard();
+        if (!gameOver) runHorrorPhase();
       }
     }
 
