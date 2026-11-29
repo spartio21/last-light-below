@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v0.9.0</title>
+  <title>Last Light Below — v1.0.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -161,6 +161,10 @@
     .tile.swim-target {
       border: 2px solid #3b82f6;
       box-shadow: 0 0 12px rgba(59, 130, 246, 0.65);
+    }
+    .tile.crawl-target {
+      border: 2px solid #c084fc;
+      box-shadow: 0 0 12px rgba(192, 132, 252, 0.7);
     }
     .tile.placing-preview {
       border: 2px solid var(--accent);
@@ -462,6 +466,8 @@
     button.run:hover { background: #0284c7; }
     button.swim { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
     button.swim:hover { background: #2563eb; }
+    button.crawl { background: #6b21a8; border-color: #c084fc; color: #fff; }
+    button.crawl:hover { background: #7e22ce; }
     button.heal { background: #166534; border-color: #22c55e; color: #fff; }
     button.warn { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -510,7 +516,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v0.9.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.0.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -534,7 +540,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v0.9.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.0.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -551,6 +557,15 @@
       <button onclick="beginTilePlacement('discover')">Découvrir (1 PA) — Révéler et orienter sans avancer</button>
       <button onclick="closeActionModal()">Annuler</button>
     </div>
+  </div>
+</div>
+
+<!-- Pop-up : Choix de cible pour Soigner -->
+<div id="heal-modal-backdrop" class="modal-backdrop">
+  <div class="modal-card">
+    <h3>Soigner (2 PA) — Choisir une cible</h3>
+    <p id="heal-modal-desc">Quel spéléologue doit regagner 1 point de vie ?</p>
+    <div id="heal-target-list" class="modal-actions"></div>
   </div>
 </div>
 
@@ -592,15 +607,16 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.9.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.0.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
   <div class="controls" id="normal-controls">
+    <button id="btn-crawl" class="crawl" onclick="startCrawlMode()">Ramper (2 PA)</button>
     <button id="btn-swim" class="swim" onclick="startSwimMode()">Nager (2 PA)</button>
     <button id="btn-run" class="run" onclick="startRunAction()">Courir (2 PA · max 3)</button>
     <button id="btn-overexert" class="warn" onclick="useOverexert()">Se dépasser (+1 PA)</button>
-    <button id="btn-heal" class="heal" onclick="useHealAction()">Soigner (2 PA)</button>
+    <button id="btn-heal" class="heal" onclick="openHealAction()">Soigner (2 PA)</button>
     <button id="btn-clear" onclick="clearRubbleAction()">Dégager éboulis (2 PA)</button>
     <button id="btn-hide" onclick="useHideAction()">Se cacher (2 PA)</button>
     <button class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur</button>
@@ -615,10 +631,13 @@
   <div class="controls" id="swim-controls" style="display:none;">
     <button onclick="cancelSwimMode()">Annuler Nager</button>
   </div>
+  <div class="controls" id="crawl-controls" style="display:none;">
+    <button onclick="cancelCrawlMode()">Annuler Ramper</button>
+  </div>
 </footer>
 
 <script>
-  const APP_VERSION = 'v0.9.0';
+  const APP_VERSION = 'v1.0.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -703,6 +722,8 @@
   let placingState = null;
   let runningState = null;
   let swimmingMode = false;
+  let crawlingMode = false;
+  let healModalOpen = false;
 
   // Animation de tirage du Danger
   let dangerSpinning = false;
@@ -721,7 +742,12 @@
   let isDragging = false, startDrag = { x: 0, y: 0 };
 
   function isModalOrAnimationBlocking() {
-    return Boolean(currentDiceRequest || dangerSpinning || dangerReadyToApply);
+    return Boolean(currentDiceRequest || dangerSpinning || dangerReadyToApply || healModalOpen);
+  }
+
+  function clearMovementModes() {
+    swimmingMode = false;
+    crawlingMode = false;
   }
 
   function computeDieFace() {
@@ -881,6 +907,8 @@
     placingState = null;
     runningState = null;
     swimmingMode = false;
+    crawlingMode = false;
+    healModalOpen = false;
     dangerSpinning = false;
     drawnDangerCard = null;
     dangerReadyToApply = false;
@@ -891,6 +919,7 @@
     onDiceBatchComplete = null;
 
     closeActionModal();
+    closeHealModal();
     document.getElementById('danger-modal-backdrop').style.display = 'none';
     document.getElementById('dice-modal-backdrop').style.display = 'none';
     document.getElementById('time-out-badge').style.display = 'none';
@@ -973,7 +1002,7 @@
     if (exp.hp === 0) {
       exp.ap = 0;
       runningState = null;
-      swimmingMode = false;
+      clearMovementModes();
       setLog(`💫 ${exp.name} tombe inconscient (0 PV) !`);
     } else if (reason) {
       setLog(reason);
@@ -987,7 +1016,7 @@
     if (remainingInCave.length === 0) {
       gameOver = true;
       runningState = null;
-      swimmingMode = false;
+      clearMovementModes();
       const unconsciousCount = explorers.filter(e => e.hp === 0).length;
       setLog(`🏆 Victoire ! Tous les spéléologues ont atteint la Sortie (${unconsciousCount} inconscient(s)).`);
       return;
@@ -997,7 +1026,7 @@
     if (consciousInCave.length === 0) {
       gameOver = true;
       runningState = null;
-      swimmingMode = false;
+      clearMovementModes();
       setLog("💀 Plus aucun spéléologue conscient dans la caverne. Partie terminée.");
     }
   }
@@ -1150,7 +1179,7 @@
       exp.escaped = true;
       exp.ap = 0;
       runningState = null;
-      swimmingMode = false;
+      clearMovementModes();
       setLog(`✨ ${exp.name} atteint la SORTIE !`);
       checkEndOfGameConditions();
       if (afterEffects) afterEffects();
@@ -1193,7 +1222,7 @@
     return 0;
   }
 
-  // Calcule le coût en PA pour entrer sur targTile depuis fromTile (ou null si impossible)
+  // Calcule le coût en PA pour entrer sur targTile depuis fromTile
   function getStepCost(fromTile, targTile, dirIndex) {
     if (!fromTile || !targTile || dirIndex === -1) {
       return { ok: false, reason: "Déplacement uniquement vers une tuile adjacente." };
@@ -1211,10 +1240,10 @@
       return { ok: false, reason: "Impossible d'entrer sur une tuile avec un marqueur Éboulis." };
     }
     if (targTile.kind === 'tight') {
-      return { ok: false, reason: "Boyau (Rétrécissement) : action dédiée (2 PA) requise pour y entrer." };
+      return { ok: true, apCost: 2, isSwim: false, isCrawl: true };
     }
     const apCost = targTile.flooded ? 2 : 1;
-    return { ok: true, apCost, isSwim: Boolean(targTile.flooded) };
+    return { ok: true, apCost, isSwim: Boolean(targTile.flooded), isCrawl: false };
   }
 
   function getValidAdjacentRunTiles(exp) {
@@ -1228,8 +1257,8 @@
       if (!nTile) continue;
       const check = getStepCost(currTile, nTile, d);
       if (!check.ok) continue;
-      if (check.isSwim && exp.ap < 2) continue;
-      res.push({ x: nx, y: ny, tile: nTile, isSwim: check.isSwim });
+      if ((check.isSwim || check.isCrawl) && exp.ap < 2) continue;
+      res.push({ x: nx, y: ny, tile: nTile, isSwim: check.isSwim, isCrawl: check.isCrawl });
     }
     return res;
   }
@@ -1242,13 +1271,56 @@
       const nx = exp.x + DIRS[d].dx;
       const ny = exp.y + DIRS[d].dy;
       const nTile = grid[`${nx},${ny}`];
-      if (!nTile || !nTile.flooded) continue;
+      if (!nTile || !nTile.flooded || nTile.kind === 'tight') continue;
       const check = getStepCost(currTile, nTile, d);
       if (check.ok) {
         res.push({ x: nx, y: ny, tile: nTile });
       }
     }
     return res;
+  }
+
+  function getValidAdjacentCrawlTiles(exp) {
+    const currTile = grid[`${exp.x},${exp.y}`];
+    if (!currTile) return [];
+    const res = [];
+    for (let d = 0; d < 4; d++) {
+      const nx = exp.x + DIRS[d].dx;
+      const ny = exp.y + DIRS[d].dy;
+      const nTile = grid[`${nx},${ny}`];
+      if (!nTile || nTile.kind !== 'tight') continue;
+      const check = getStepCost(currTile, nTile, d);
+      if (check.ok) {
+        res.push({ x: nx, y: ny, tile: nTile });
+      }
+    }
+    return res;
+  }
+
+  function startCrawlMode() {
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Ramper coûte 2 PA.");
+      return;
+    }
+    const crawlTargets = getValidAdjacentCrawlTiles(exp);
+    if (crawlTargets.length === 0) {
+      setLog("Aucun Boyau adjacent relié et franchissable pour ramper.");
+      return;
+    }
+    swimmingMode = false;
+    crawlingMode = true;
+    setLog(`🪱 ${exp.name} : cliquez sur un BOYAU adjacent relié pour ramper (-2 PA).`);
+    render();
+  }
+
+  function cancelCrawlMode() {
+    if (!crawlingMode) return;
+    crawlingMode = false;
+    setLog("Action Ramper annulée.");
+    render();
   }
 
   function startSwimMode() {
@@ -1264,6 +1336,7 @@
       setLog("Aucune case inondée adjacente reliée pour nager.");
       return;
     }
+    crawlingMode = false;
     swimmingMode = true;
     setLog(`🏊 ${exp.name} : cliquez sur une case INONDÉE adjacente reliée pour nager (-2 PA).`);
     render();
@@ -1278,7 +1351,7 @@
 
   function startRunAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1313,7 +1386,7 @@
 
   function openActionModalForSlot(nx, ny) {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 1) {
@@ -1399,7 +1472,6 @@
       return;
     }
 
-    // Une tuile Inondable ne devient inondée qu'au tirage d'un événement Inondation
     const placed = {
       ...tile,
       x: nx,
@@ -1455,14 +1527,24 @@
           return;
         }
         exp.ap -= 2;
+      } else if (check.isCrawl) {
+        if (exp.ap < 2) {
+          setLog("Boyau : il faut au moins 2 PA restants pour ramper en courant.");
+          return;
+        }
+        exp.ap -= 2;
       }
       exp.x = tx;
       exp.y = ty;
       runningState.stepsLeft -= 1;
       runningState.stepsUsed += 1;
-      setLog(check.isSwim
-        ? `🏊 ${exp.name} nage vers ${targObj.type} en courant (-2 PA, ${runningState.stepsUsed}/3).`
-        : `🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
+      if (check.isSwim) {
+        setLog(`🏊 ${exp.name} nage vers ${targObj.type} en courant (-2 PA, ${runningState.stepsUsed}/3).`);
+      } else if (check.isCrawl) {
+        setLog(`🪱 ${exp.name} rampe dans le Boyau en courant (-2 PA, ${runningState.stepsUsed}/3).`);
+      } else {
+        setLog(`🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
+      }
       applyEnteringTileEffects(exp, targObj, () => {
         if (runningState && (!isConscious(exp) || runningState.stepsLeft <= 0)) {
           const total = runningState.stepsUsed;
@@ -1476,19 +1558,27 @@
     }
 
     if (exp.ap < check.apCost) {
-      setLog(check.isSwim
-        ? `Nager sur cette case inondée coûte 2 PA (${exp.ap} PA disponible(s)).`
-        : `${exp.name} n'a plus de PA.`);
+      if (check.isCrawl) {
+        setLog(`Ramper dans ce Boyau coûte 2 PA (${exp.ap} PA disponible(s)).`);
+      } else if (check.isSwim) {
+        setLog(`Nager sur cette case inondée coûte 2 PA (${exp.ap} PA disponible(s)).`);
+      } else {
+        setLog(`${exp.name} n'a plus de PA.`);
+      }
       return;
     }
 
-    swimmingMode = false;
+    clearMovementModes();
     exp.x = tx;
     exp.y = ty;
     exp.ap -= check.apCost;
-    setLog(check.isSwim
-      ? `🏊 ${exp.name} nage vers ${targObj.type} (-2 PA).`
-      : `${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
+    if (check.isCrawl) {
+      setLog(`🪱 ${exp.name} rampe dans le Boyau (-2 PA).`);
+    } else if (check.isSwim) {
+      setLog(`🏊 ${exp.name} nage vers ${targObj.type} (-2 PA).`);
+    } else {
+      setLog(`${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
+    }
     applyEnteringTileEffects(exp, targObj, () => {
       advanceIfNoApOrUnconscious();
       render();
@@ -1497,7 +1587,7 @@
 
   function useOverexert() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.overexerted) {
@@ -1510,9 +1600,35 @@
     render();
   }
 
-  function useHealAction() {
+  function getEligibleHealTargets(actor) {
+    return explorers.filter(e =>
+      !e.escaped &&
+      e.x === actor.x &&
+      e.y === actor.y &&
+      e.hp < e.maxHp
+    );
+  }
+
+  function applyHealToTarget(actor, target) {
+    const wasUnconscious = target.hp === 0;
+    actor.ap -= 2;
+    target.hp = Math.min(target.maxHp, target.hp + 1);
+    const selfLabel = target.id === actor.id ? 'lui-même' : target.name;
+    setLog(wasUnconscious
+      ? `💚 ${actor.name} réanime ${selfLabel} (+1 PV) !`
+      : `💚 ${actor.name} soigne ${selfLabel} (+1 PV).`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function closeHealModal() {
+    healModalOpen = false;
+    document.getElementById('heal-modal-backdrop').style.display = 'none';
+  }
+
+  function openHealAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1520,25 +1636,51 @@
       return;
     }
 
-    const target = explorers.find(e => !e.escaped && e.x === exp.x && e.y === exp.y && e.hp < e.maxHp);
-    if (!target) {
-      setLog("Aucun spéléologue blessé sur cette tuile.");
+    const targets = getEligibleHealTargets(exp);
+    if (targets.length === 0) {
+      setLog("Aucun spéléologue blessé sur cette tuile (ni soi-même).");
       return;
     }
 
-    const wasUnconscious = target.hp === 0;
-    exp.ap -= 2;
-    target.hp = Math.min(target.maxHp, target.hp + 1);
-    setLog(wasUnconscious
-      ? `💚 ${exp.name} réanime ${target.name} (+1 PV) !`
-      : `💚 ${exp.name} soigne ${target.name} (+1 PV).`);
-    advanceIfNoApOrUnconscious();
+    if (targets.length === 1) {
+      applyHealToTarget(exp, targets[0]);
+      return;
+    }
+
+    healModalOpen = true;
+    const listEl = document.getElementById('heal-target-list');
+    listEl.innerHTML = '';
+    document.getElementById('heal-modal-desc').textContent =
+      `${exp.name} (2 PA) : choisissez qui regagne 1 PV sur cette tuile.`;
+
+    targets.forEach(t => {
+      const btn = document.createElement('button');
+      const isSelf = t.id === exp.id;
+      const stateTag = t.hp === 0 ? 'Inconscient' : `${t.hp}/${t.maxHp} PV`;
+      btn.className = isSelf ? 'primary' : '';
+      btn.textContent = `${t.name}${isSelf ? ' (soi-même)' : ''} — ${stateTag} → +1 PV`;
+      btn.onclick = () => {
+        closeHealModal();
+        applyHealToTarget(exp, t);
+      };
+      listEl.appendChild(btn);
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Annuler';
+    cancelBtn.onclick = () => {
+      closeHealModal();
+      render();
+    };
+    listEl.appendChild(cancelBtn);
+
+    document.getElementById('heal-modal-backdrop').style.display = 'flex';
     render();
   }
 
   function clearRubbleAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1571,7 +1713,7 @@
 
   function useHideAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1602,7 +1744,7 @@
   function completeExplorerTurnAfterOverexert(exp) {
     exp.actedThisTurn = true;
     exp.ap = 0;
-    swimmingMode = false;
+    clearMovementModes();
 
     if (gameOver) {
       render();
@@ -1622,7 +1764,7 @@
   function finishCurrentExplorerTurn() {
     if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     runningState = null;
-    swimmingMode = false;
+    clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp) return;
 
@@ -1858,13 +2000,11 @@
           }
         });
       } else if (card.kind === 'flood') {
-        // Seules les tuiles Inondable deviennent inondées (et le restent jusqu'à la fin de la partie)
         Object.values(grid).forEach(t => {
           if (t.kind === 'floodable') {
             t.flooded = true;
           }
         });
-        // Chaque joueur présent sur une case inondée perd 1 PV
         explorers.forEach(exp => {
           if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.flooded) {
             damageExplorer(exp, 1, `🌊 Inondation : ${exp.name} est sur une case inondée et perd 1 PV.`, 'flood');
@@ -1951,12 +2091,17 @@
       ? new Set(getValidAdjacentSwimTiles(activeExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
+    const crawlTargets = (!gameOver && crawlingMode && activeExp && isConscious(activeExp))
+      ? new Set(getValidAdjacentCrawlTiles(activeExp).map(t => `${t.x},${t.y}`))
+      : new Set();
+
     Object.values(grid).forEach(tile => {
       const el = document.createElement('div');
       const key = `${tile.x},${tile.y}`;
       const isRunTarg = runTargets.has(key);
       const isSwimTarg = swimTargets.has(key);
-      el.className = `tile ${isRunTarg ? 'run-target' : ''} ${isSwimTarg ? 'swim-target' : ''}`;
+      const isCrawlTarg = crawlTargets.has(key);
+      el.className = `tile ${isRunTarg ? 'run-target' : ''} ${isSwimTarg ? 'swim-target' : ''} ${isCrawlTarg ? 'crawl-target' : ''}`;
       el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
       el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
 
@@ -1986,7 +2131,7 @@
       board.appendChild(pEl);
     }
 
-    if (!gameOver && !placingState && !runningState && !swimmingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
+    if (!gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
       const pTile = grid[`${activeExp.x},${activeExp.y}`];
       if (pTile) {
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
@@ -2053,7 +2198,7 @@
       teamBar.appendChild(card);
     });
 
-    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
+    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
     document.getElementById('turn-count').textContent = turn;
     document.getElementById('active-name').textContent = activeExp ? activeExp.name : '-';
     document.getElementById('ap-count').textContent = activeExp && isConscious(activeExp) && !gameOver ? `${activeExp.ap}` : '0';
@@ -2061,10 +2206,11 @@
     document.getElementById('horror-count').textContent = horrors.length;
     document.getElementById('danger-count').textContent = dangerDeck.length;
 
-    document.getElementById('normal-controls').style.display = (!placingState && !runningState && !swimmingMode) ? 'flex' : 'none';
+    document.getElementById('normal-controls').style.display = (!placingState && !runningState && !swimmingMode && !crawlingMode) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
     document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
     document.getElementById('swim-controls').style.display = swimmingMode ? 'flex' : 'none';
+    document.getElementById('crawl-controls').style.display = crawlingMode ? 'flex' : 'none';
 
     if (placingState) {
       document.getElementById('footer-status').textContent = `Orientation : ${placingState.rotation * 90}° (${placingState.tile.type})`;
@@ -2074,15 +2220,21 @@
       document.getElementById('footer-status').textContent = `Course : ${runningState.stepsUsed}/3 tuiles (${runningState.stepsLeft} restantes)`;
     } else if (swimmingMode) {
       document.getElementById('footer-status').textContent = 'Nager : sélectionnez une case INONDÉE (2 PA)';
+    } else if (crawlingMode) {
+      document.getElementById('footer-status').textContent = 'Ramper : sélectionnez un BOYAU (2 PA)';
     } else {
       document.getElementById('footer-status').textContent = 'Révélée à la pose';
     }
 
+    const hasCrawlAdj = canAct && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
     const hasSwimAdj = canAct && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
+    const hasHealTarget = canAct && activeExp.ap >= 2 && getEligibleHealTargets(activeExp).length > 0;
+
+    document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
     document.getElementById('btn-run').disabled = !canAct || activeExp.ap < 2;
     document.getElementById('btn-overexert').disabled = !canAct || activeExp.overexerted;
-    document.getElementById('btn-heal').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-heal').disabled = !hasHealTarget;
     document.getElementById('btn-clear').disabled = !canAct || activeExp.ap < 2;
     document.getElementById('btn-hide').disabled = !canAct || activeExp.ap < 2;
   }
@@ -2125,6 +2277,14 @@
   }, { passive: false });
 
   window.addEventListener('keydown', e => {
+    if (healModalOpen) {
+      if (e.key === 'Escape') {
+        closeHealModal();
+        render();
+      }
+      return;
+    }
+
     if (dangerReadyToApply) {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -2150,9 +2310,15 @@
       return;
     }
 
-    if (e.key === 'Escape' && swimmingMode) {
-      cancelSwimMode();
-      return;
+    if (e.key === 'Escape') {
+      if (swimmingMode) {
+        cancelSwimMode();
+        return;
+      }
+      if (crawlingMode) {
+        cancelCrawlMode();
+        return;
+      }
     }
 
     if (e.key.toLowerCase() === 'r' && placingState) {
