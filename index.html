@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v0.4.0</title>
+  <title>Last Light Below — v0.5.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -153,6 +153,10 @@
       border: 1px solid #1f242d;
       border-radius: 6px;
       cursor: pointer;
+    }
+    .tile.run-target {
+      border: 2px solid #38bdf8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
     }
     .tile.placing-preview {
       border: 2px solid var(--accent);
@@ -327,6 +331,8 @@
     button:hover { background: #323b4a; }
     button.primary { background: var(--accent); color: #000; border-color: var(--accent); }
     button.primary:hover { background: #fbbf24; }
+    button.run { background: #0369a1; border-color: #38bdf8; color: #fff; }
+    button.run:hover { background: #0284c7; }
     button.heal { background: #166534; border-color: #22c55e; color: #fff; }
     button.warn { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -375,7 +381,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v0.4.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v0.5.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -399,7 +405,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v0.4.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v0.5.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -422,11 +428,12 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.4.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.5.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
   <div class="controls" id="normal-controls">
+    <button id="btn-run" class="run" onclick="startRunAction()">Courir (2 PA · max 3)</button>
     <button id="btn-overexert" class="warn" onclick="useOverexert()">Se dépasser (+1 PA)</button>
     <button id="btn-heal" class="heal" onclick="useHealAction()">Soigner (2 PA)</button>
     <button id="btn-clear" onclick="clearRubbleAction()">Dégager éboulis (2 PA)</button>
@@ -437,10 +444,13 @@
     <button id="btn-rotate-placing" onclick="rotatePlacingTile()">Pivoter 90° (R)</button>
     <button class="primary" id="btn-confirm-placing" onclick="confirmPlacingTile()">Valider la pose</button>
   </div>
+  <div class="controls" id="run-controls" style="display:none;">
+    <button class="primary" onclick="stopRunAction()">Terminer la course</button>
+  </div>
 </footer>
 
 <script>
-  const APP_VERSION = 'v0.4.0';
+  const APP_VERSION = 'v0.5.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -503,8 +513,9 @@
   let gasSurgeActive = false;
   let gameOver = false;
   let pendingSlot = null;
-  // { tile, nx, ny, dirIndex, mode, rotation }
   let placingState = null;
+  // { stepsLeft, stepsUsed }
+  let runningState = null;
 
   let cam = { x: 0, y: 0, scale: 1 };
   let isDragging = false, startDrag = { x: 0, y: 0 };
@@ -631,6 +642,7 @@
     gameOver = false;
     pendingSlot = null;
     placingState = null;
+    runningState = null;
     closeActionModal();
     document.getElementById('time-out-badge').style.display = 'none';
 
@@ -711,6 +723,7 @@
     exp.hp = Math.max(0, exp.hp - amount);
     if (exp.hp === 0) {
       exp.ap = 0;
+      runningState = null;
       setLog(`💫 ${exp.name} tombe inconscient (0 PV) !`);
     } else if (reason) {
       setLog(reason);
@@ -723,6 +736,7 @@
     const remainingInCave = explorers.filter(e => !e.escaped);
     if (remainingInCave.length === 0) {
       gameOver = true;
+      runningState = null;
       const unconsciousCount = explorers.filter(e => e.hp === 0).length;
       setLog(`🏆 Victoire ! Tous les spéléologues ont atteint la Sortie (${unconsciousCount} inconscient(s)).`);
       return;
@@ -731,6 +745,7 @@
     const consciousInCave = remainingInCave.filter(e => e.hp > 0);
     if (consciousInCave.length === 0) {
       gameOver = true;
+      runningState = null;
       setLog("💀 Plus aucun spéléologue conscient dans la caverne. Partie terminée.");
     }
   }
@@ -739,6 +754,7 @@
     if (tile.kind === 'exit') {
       exp.escaped = true;
       exp.ap = 0;
+      runningState = null;
       setLog(`✨ ${exp.name} atteint la SORTIE !`);
       checkEndOfGameConditions();
       return;
@@ -770,8 +786,82 @@
     return 0;
   }
 
+  function canStepFromTo(fromTile, targTile, dirIndex) {
+    if (!fromTile || !targTile || dirIndex === -1) {
+      return { ok: false, reason: "Déplacement uniquement vers une tuile adjacente." };
+    }
+    const currExits = getRotatedExits(fromTile.exits, fromTile.rotation);
+    const targExits = getRotatedExits(targTile.exits, targTile.rotation);
+
+    if (currExits[dirIndex] !== 1 || targExits[DIRS[dirIndex].opp] !== 1) {
+      return { ok: false, reason: "Paroi : aucun passage relié entre ces deux tuiles." };
+    }
+    if (fromTile.rubble) {
+      return { ok: false, reason: "Impossible de quitter une tuile avec un marqueur Éboulis." };
+    }
+    if (targTile.rubble) {
+      return { ok: false, reason: "Impossible d'entrer sur une tuile avec un marqueur Éboulis." };
+    }
+    if (targTile.flooded) {
+      return { ok: false, reason: "Tuile inondée : action Nager (2 PA) requise pour y entrer." };
+    }
+    if (targTile.kind === 'tight') {
+      return { ok: false, reason: "Boyau (Rétrécissement) : action dédiée (2 PA) requise pour y entrer." };
+    }
+    return { ok: true };
+  }
+
+  function getValidAdjacentRunTiles(exp) {
+    const currTile = grid[`${exp.x},${exp.y}`];
+    if (!currTile) return [];
+    const res = [];
+    for (let d = 0; d < 4; d++) {
+      const nx = exp.x + DIRS[d].dx;
+      const ny = exp.y + DIRS[d].dy;
+      const nTile = grid[`${nx},${ny}`];
+      if (nTile && canStepFromTo(currTile, nTile, d).ok) {
+        res.push({ x: nx, y: ny, tile: nTile });
+      }
+    }
+    return res;
+  }
+
+  function startRunAction() {
+    if (gameOver || placingState || runningState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Courir coûte 2 PA.");
+      return;
+    }
+
+    const adj = getValidAdjacentRunTiles(exp);
+    if (adj.length === 0) {
+      setLog("Aucune tuile adjacente reliée et franchissable pour courir.");
+      return;
+    }
+
+    exp.ap -= 2;
+    runningState = { stepsLeft: 3, stepsUsed: 0 };
+    setLog(`🏃 ${exp.name} commence à COURIR (-2 PA) : choisissez jusqu'à 3 tuiles reliées (ou Terminer la course).`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function stopRunAction() {
+    if (!runningState) return;
+    const exp = getActiveExplorer();
+    const used = runningState.stepsUsed;
+    runningState = null;
+    if (exp) {
+      setLog(`🏃 ${exp.name} termine sa course après ${used} tuile(s).`);
+    }
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
   function openActionModalForSlot(nx, ny) {
-    if (gameOver || placingState) return;
+    if (gameOver || placingState || runningState) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 1) {
@@ -894,36 +984,34 @@
     const dx = tx - exp.x;
     const dy = ty - exp.y;
     const dirIndex = DIRS.findIndex(d => d.dx === dx && d.dy === dy);
-    if (dirIndex === -1) {
-      setLog("Déplacement uniquement vers une tuile adjacente.");
-      return;
-    }
-
     const currObj = grid[`${exp.x},${exp.y}`];
     const targObj = grid[`${tx},${ty}`];
-    const currExits = getRotatedExits(currObj.exits, currObj.rotation);
-    const targExits = getRotatedExits(targObj.exits, targObj.rotation);
+    const check = canStepFromTo(currObj, targObj, dirIndex);
 
-    if (currExits[dirIndex] !== 1 || targExits[DIRS[dirIndex].opp] !== 1) {
-      setLog("Paroi : aucun passage relié entre ces deux tuiles.");
+    if (!check.ok) {
+      setLog(check.reason);
       return;
     }
-    if (currObj.rubble) {
-      setLog("Impossible de quitter une tuile avec un marqueur Éboulis.");
+
+    if (runningState) {
+      exp.x = tx;
+      exp.y = ty;
+      runningState.stepsLeft -= 1;
+      runningState.stepsUsed += 1;
+      setLog(`🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
+      applyEnteringTileEffects(exp, targObj);
+
+      if (runningState && (!isConscious(exp) || runningState.stepsLeft <= 0)) {
+        const total = runningState.stepsUsed;
+        runningState = null;
+        setLog(`🏃 ${exp.name} a traversé ${total} tuile(s) en courant.`);
+      }
+
+      advanceIfNoApOrUnconscious();
+      render();
       return;
     }
-    if (targObj.rubble) {
-      setLog("Impossible d'entrer sur une tuile avec un marqueur Éboulis.");
-      return;
-    }
-    if (targObj.flooded) {
-      setLog("Tuile inondée : action Nager (2 PA) requise pour y entrer.");
-      return;
-    }
-    if (targObj.kind === 'tight') {
-      setLog("Boyau (Rétrécissement) : action dédiée (2 PA) requise pour y entrer.");
-      return;
-    }
+
     if (exp.ap < 1) {
       setLog(`${exp.name} n'a plus de PA.`);
       return;
@@ -939,7 +1027,7 @@
   }
 
   function useOverexert() {
-    if (gameOver || placingState) return;
+    if (gameOver || placingState || runningState) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.overexerted) {
@@ -953,7 +1041,7 @@
   }
 
   function useHealAction() {
-    if (gameOver || placingState) return;
+    if (gameOver || placingState || runningState) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -978,7 +1066,7 @@
   }
 
   function clearRubbleAction() {
-    if (gameOver || placingState) return;
+    if (gameOver || placingState || runningState) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1010,7 +1098,7 @@
   }
 
   function useHideAction() {
-    if (gameOver || placingState) return;
+    if (gameOver || placingState || runningState) return;
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -1044,6 +1132,7 @@
 
   function finishCurrentExplorerTurn() {
     if (gameOver || placingState) return;
+    runningState = null;
     const exp = getActiveExplorer();
     if (!exp) return;
 
@@ -1070,7 +1159,7 @@
     if (gameOver) return;
     const exp = getActiveExplorer();
     if (!exp) return;
-    if (!isConscious(exp) || exp.ap <= 0) {
+    if (!isConscious(exp) || (exp.ap <= 0 && !runningState && !placingState)) {
       finishCurrentExplorerTurn();
     }
   }
@@ -1320,9 +1409,15 @@
     const board = document.getElementById('board');
     board.innerHTML = '';
 
+    const activeExp = getActiveExplorer();
+    const runTargets = (!gameOver && runningState && activeExp && isConscious(activeExp))
+      ? new Set(getValidAdjacentRunTiles(activeExp).map(t => `${t.x},${t.y}`))
+      : new Set();
+
     Object.values(grid).forEach(tile => {
       const el = document.createElement('div');
-      el.className = 'tile';
+      const isRunTarg = runTargets.has(`${tile.x},${tile.y}`);
+      el.className = `tile ${isRunTarg ? 'run-target' : ''}`;
       el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
       el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
 
@@ -1339,7 +1434,6 @@
       board.appendChild(el);
     });
 
-    // Prévisualisation interactive de la tuile en cours d'orientation
     if (placingState) {
       const pEl = document.createElement('div');
       pEl.className = 'tile placing-preview';
@@ -1351,15 +1445,14 @@
       board.appendChild(pEl);
     }
 
-    const exp = getActiveExplorer();
-    if (!gameOver && !placingState && exp && isConscious(exp) && exp.ap >= 1 && caveDeck.length > 0) {
-      const pTile = grid[`${exp.x},${exp.y}`];
+    if (!gameOver && !placingState && !runningState && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
+      const pTile = grid[`${activeExp.x},${activeExp.y}`];
       if (pTile) {
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
         for (let d = 0; d < 4; d++) {
           if (pExits[d] === 1) {
-            const nx = exp.x + DIRS[d].dx;
-            const ny = exp.y + DIRS[d].dy;
+            const nx = activeExp.x + DIRS[d].dx;
+            const ny = activeExp.y + DIRS[d].dy;
             if (!grid[`${nx},${ny}`]) {
               const slot = document.createElement('div');
               slot.className = 'slot';
@@ -1419,29 +1512,33 @@
       teamBar.appendChild(card);
     });
 
-    const canAct = !gameOver && !placingState && exp && isConscious(exp);
+    const canAct = !gameOver && !placingState && !runningState && activeExp && isConscious(activeExp);
     document.getElementById('turn-count').textContent = turn;
-    document.getElementById('active-name').textContent = exp ? exp.name : '-';
-    document.getElementById('ap-count').textContent = canAct ? `${exp.ap}` : (placingState && exp ? `${exp.ap}` : '0');
+    document.getElementById('active-name').textContent = activeExp ? activeExp.name : '-';
+    document.getElementById('ap-count').textContent = activeExp && isConscious(activeExp) && !gameOver ? `${activeExp.ap}` : '0';
     document.getElementById('deck-count').textContent = caveDeck.length;
     document.getElementById('horror-count').textContent = horrors.length;
     document.getElementById('danger-count').textContent = dangerDeck.length;
 
-    document.getElementById('normal-controls').style.display = placingState ? 'none' : 'flex';
+    document.getElementById('normal-controls').style.display = (!placingState && !runningState) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
-    document.getElementById('footer-status').textContent = placingState
-      ? `Orientation : ${placingState.rotation * 90}° (${placingState.tile.type})`
-      : 'Révélée à la pose';
+    document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
 
     if (placingState) {
+      document.getElementById('footer-status').textContent = `Orientation : ${placingState.rotation * 90}° (${placingState.tile.type})`;
       const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
       document.getElementById('btn-confirm-placing').disabled = !valid;
+    } else if (runningState) {
+      document.getElementById('footer-status').textContent = `Course : ${runningState.stepsUsed}/3 tuiles (${runningState.stepsLeft} restantes)`;
+    } else {
+      document.getElementById('footer-status').textContent = 'Révélée à la pose';
     }
 
-    document.getElementById('btn-overexert').disabled = !canAct || exp.overexerted;
-    document.getElementById('btn-heal').disabled = !canAct || exp.ap < 2;
-    document.getElementById('btn-clear').disabled = !canAct || exp.ap < 2;
-    document.getElementById('btn-hide').disabled = !canAct || exp.ap < 2;
+    document.getElementById('btn-run').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-overexert').disabled = !canAct || activeExp.overexerted;
+    document.getElementById('btn-heal').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-clear').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-hide').disabled = !canAct || activeExp.ap < 2;
   }
 
   const viewport = document.getElementById('viewport');
