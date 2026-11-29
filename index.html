@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v0.6.0</title>
+  <title>Last Light Below — v0.7.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -192,6 +192,36 @@
       color: #fff;
       background: rgba(0,0,0,0.75);
       border: 1px solid rgba(255,255,255,0.2);
+    }
+
+    /* Dés affichés sur les tuiles Éboulement */
+    .tile-dice-pair {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      display: flex;
+      gap: 3px;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .mini-die {
+      width: 18px;
+      height: 18px;
+      background: #f8fafc;
+      border: 1.5px solid #1e293b;
+      border-radius: 4px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      padding: 2px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.75);
+    }
+    .mini-pip {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: #0f172a;
+      margin: auto;
     }
 
     .slot {
@@ -422,7 +452,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v0.6.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v0.7.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -446,7 +476,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v0.6.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v0.7.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -470,14 +500,14 @@
 <div id="dice-modal-backdrop" class="modal-backdrop">
   <div class="modal-card">
     <h3 id="dice-modal-title">Jet de dé</h3>
-    <p id="dice-modal-desc">Appuyez sur « Lancer le dé » pour effectuer le tirage.</p>
+    <p id="dice-modal-desc">Appuyez sur « Lancer le dé » (ou Entrée) pour effectuer le tirage.</p>
     <div class="dice-stage">
       <div id="die-cube" class="die-cube">🎲</div>
     </div>
     <div id="dice-result-text" class="dice-result-text"></div>
     <div class="modal-actions">
-      <button id="btn-roll-die" class="primary" onclick="triggerDiceRoll()">Lancer le dé</button>
-      <button id="btn-continue-die" style="display:none;" onclick="continueAfterDiceRoll()">Continuer</button>
+      <button id="btn-roll-die" class="primary" onclick="triggerDiceRoll()">Lancer le dé (Entrée)</button>
+      <button id="btn-continue-die" style="display:none;" onclick="continueAfterDiceRoll()">Continuer (Entrée)</button>
     </div>
   </div>
 </div>
@@ -486,7 +516,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.6.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v0.7.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -508,7 +538,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v0.6.0';
+  const APP_VERSION = 'v0.7.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -518,13 +548,19 @@
     { dx: -1, dy: 0, opp: 1 }
   ];
 
+  // Les 12 paires de dés des tuiles Éboulement
+  const RUBBLE_DIE_PAIRS = [
+    [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3],
+    [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [4, 6]
+  ];
+
   const CAVE_TILE_POOL = [
     { type: 'Ordinaire', exits: [1, 1, 1, 1], count: 6, color: '#3f3f46' },
     { type: 'Ordinaire', exits: [1, 1, 0, 1], count: 6, color: '#3f3f46' },
     { type: 'Ordinaire', exits: [1, 0, 1, 0], count: 4, color: '#3f3f46' },
     { type: 'Inondable', exits: [1, 1, 0, 1], count: 8, color: '#1e3a8a', label: 'INONDABLE', kind: 'floodable' },
     { type: 'Gaz', exits: [1, 1, 1, 0], count: 8, color: '#14532d', label: 'GAZ', kind: 'gas' },
-    { type: 'Éboulement', exits: [1, 1, 0, 1], count: 12, color: '#78350f', label: 'ÉBOULEMENT', kind: 'rubble', dieTarget: [1,2,3,4,5,6] },
+    { type: 'Éboulement', exits: [1, 1, 0, 1], count: 12, color: '#78350f', label: 'ÉBOULEMENT', kind: 'rubble' },
     { type: 'Horreur', exits: [1, 1, 1, 0], count: 8, color: '#450a0a', label: 'HORREUR', kind: 'horror_tile' },
     { type: 'Rétrécissement', exits: [1, 0, 1, 0], count: 4, color: '#581c87', label: 'BOYAU', kind: 'tight' },
     { type: 'Corniche', exits: [1, 0, 1, 0], count: 3, color: '#164e63', label: 'CORNICHE', kind: 'ledge' },
@@ -595,6 +631,29 @@
     }
   }
 
+  function renderMiniDieHTML(val) {
+    // Grille 3x3 : indices 0..8
+    const pipMap = {
+      1: [4],
+      2: [0, 8],
+      3: [0, 4, 8],
+      4: [0, 2, 6, 8],
+      5: [0, 2, 4, 6, 8],
+      6: [0, 2, 3, 5, 6, 8]
+    };
+    const activePips = new Set(pipMap[val] || []);
+    let cells = '';
+    for (let i = 0; i < 9; i++) {
+      cells += activePips.has(i) ? '<span class="mini-pip"></span>' : '<span></span>';
+    }
+    return `<div class="mini-die" title="Dé ${val}">${cells}</div>`;
+  }
+
+  function renderTileDicePairHTML(tile) {
+    if (tile.kind !== 'rubble' || !tile.dieTarget || tile.dieTarget.length < 2) return '';
+    return `<div class="tile-dice-pair">${renderMiniDieHTML(tile.dieTarget[0])}${renderMiniDieHTML(tile.dieTarget[1])}</div>`;
+  }
+
   function getDangerTargetCount(difficulty, teamSize) {
     const table = {
       4: { normal: 22, advanced: 20, expert: 18 },
@@ -619,16 +678,25 @@
     const diffSelect = document.getElementById('difficulty-select');
     const diff = diffSelect ? diffSelect.value : 'normal';
 
+    const pairsPool = [...RUBBLE_DIE_PAIRS];
+    shuffle(pairsPool);
+    let rubblePairIdx = 0;
+
     const pool = [];
     CAVE_TILE_POOL.forEach(t => {
       for (let i = 0; i < t.count; i++) {
+        let dieTarget = null;
+        if (t.kind === 'rubble') {
+          dieTarget = [...pairsPool[rubblePairIdx % pairsPool.length]];
+          rubblePairIdx++;
+        }
         pool.push({
           type: t.type,
           kind: t.kind || 'normal',
           exits: [...t.exits],
           color: t.color,
           label: t.label || '',
-          dieTarget: t.dieTarget || null
+          dieTarget
         });
       }
     });
@@ -639,7 +707,8 @@
       kind: 'exit',
       exits: [1, 1, 1, 1],
       color: '#ca8a04',
-      label: 'SORTIE'
+      label: 'SORTIE',
+      dieTarget: null
     };
 
     const top58 = pool.slice(0, Math.max(0, pool.length - 5));
@@ -672,7 +741,8 @@
         color: '#52525b',
         label: 'DÉPART',
         flooded: false,
-        rubble: false
+        rubble: false,
+        dieTarget: null
       }
     };
 
@@ -1100,7 +1170,6 @@
       return;
     }
 
-    // Les tuiles Éboulement ne reçoivent un marqueur ÉBOULIS que lors d'un Danger Éboulement
     const placed = {
       ...tile,
       x: nx,
@@ -1555,15 +1624,16 @@
           }
         });
       } else if (card.kind === 'rubble') {
+        const waveNum = m + 1;
         rolls.push({
-          title: `${card.title} (dé éboulement)`,
-          description: 'Lancez le dé pour déterminer les tuiles Éboulement touchées.',
+          title: card.mult > 1 ? `${card.title} (lancer ${waveNum}/${card.mult})` : `${card.title} (dé éboulement)`,
+          description: 'Lancez le dé : chaque case Éboulement affichant ce chiffre subit un éboulement.',
           onRolled: (val) => {
-            let markedCount = 0;
+            let triggeredTiles = 0;
             Object.values(grid).forEach(t => {
-              if (t.kind === 'rubble' && !t.rubble && t.dieTarget && t.dieTarget.includes(val)) {
+              if (t.kind === 'rubble' && t.dieTarget && t.dieTarget.includes(val)) {
+                triggeredTiles++;
                 t.rubble = true;
-                markedCount++;
                 explorers.forEach(exp => {
                   if (!exp.escaped && exp.hp > 0 && exp.x === t.x && exp.y === t.y) {
                     damageExplorer(exp, 3, null, 'rubble');
@@ -1571,7 +1641,9 @@
                 });
               }
             });
-            return `${markedCount} marqueur(s) Éboulement posé(s)`;
+            return triggeredTiles > 0
+              ? `${triggeredTiles} case(s) Éboulement déclenchée(s) !`
+              : 'Aucune case Éboulement ne correspond à ce chiffre.';
           }
         });
       } else if (card.kind === 'horror') {
@@ -1636,6 +1708,7 @@
 
       el.innerHTML =
         createTileSVG(tile, tile.rotation) +
+        renderTileDicePairHTML(tile) +
         (markersHTML ? `<div class="tile-markers">${markersHTML}</div>` : '') +
         (tile.label ? `<div class="tile-label">${tile.label}</div>` : '');
 
@@ -1650,6 +1723,7 @@
       pEl.style.top = `${placingState.ny * TILE_SIZE - TILE_SIZE / 2}px`;
       pEl.innerHTML =
         createTileSVG(placingState.tile, placingState.rotation) +
+        renderTileDicePairHTML(placingState.tile) +
         (placingState.tile.label ? `<div class="tile-label">${placingState.tile.label}</div>` : '');
       board.appendChild(pEl);
     }
@@ -1788,9 +1862,21 @@
   }, { passive: false });
 
   window.addEventListener('keydown', e => {
-    if (e.key.toLowerCase() === 'r' && placingState && !currentDiceRequest) {
+    if (currentDiceRequest) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (diceRolledValue === null && !diceRolling) {
+          triggerDiceRoll();
+        } else if (diceRolledValue !== null && !diceRolling) {
+          continueAfterDiceRoll();
+        }
+      }
+      return;
+    }
+
+    if (e.key.toLowerCase() === 'r' && placingState) {
       rotatePlacingTile();
-    } else if (e.key === 'Enter' && placingState && !currentDiceRequest) {
+    } else if (e.key === 'Enter' && placingState) {
       const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
       if (valid) {
         e.preventDefault();
