@@ -744,4 +744,750 @@
       return;
     }
 
-    if (tile.kind ===
+    if (tile.kind === 'gas' && gasSurgeActive) {
+      damageExplorer(exp, 2, `☠️ ${exp.name} entre sur une tuile Gaz active (-2 PV) !`, 'gas');
+    }
+
+    if (tile.kind === 'rough' && isConscious(exp)) {
+      const check = skillCheck(exp, 0);
+      if (!check.success) {
+        damageExplorer(exp, 1, `⚠️ Terrain accidenté : jet raté (${check.roll}), ${exp.name} perd 1 PV.`, 'rough');
+      } else {
+        setLog(`Terrain accidenté : jet réussi (${check.roll}) pour ${exp.name}.`);
+      }
+    }
+  }
+
+  function isRotationConnectedToOrigin(exits, rot, dirIndex) {
+    const rExits = getRotatedExits(exits, rot);
+    return rExits[DIRS[dirIndex].opp] === 1;
+  }
+
+  function findInitialValidRotation(exits, dirIndex) {
+    for (let rot = 0; rot < 4; rot++) {
+      if (isRotationConnectedToOrigin(exits, rot, dirIndex)) return rot;
+    }
+    return 0;
+  }
+
+  function openActionModalForSlot(nx, ny) {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 1) {
+      setLog(`${exp.name} n'a plus de PA.`);
+      return;
+    }
+    if (caveDeck.length === 0) {
+      setLog("La pile Caverne est vide.");
+      return;
+    }
+
+    const dx = nx - exp.x;
+    const dy = ny - exp.y;
+    const dirIndex = DIRS.findIndex(d => d.dx === dx && d.dy === dy);
+    if (dirIndex === -1) return;
+
+    const fromTile = grid[`${exp.x},${exp.y}`];
+    const fromExits = getRotatedExits(fromTile.exits, fromTile.rotation);
+    if (fromExits[dirIndex] !== 1 || grid[`${nx},${ny}`]) return;
+
+    pendingSlot = { nx, ny, dirIndex };
+    document.getElementById('modal-desc').textContent =
+      `${exp.name} (${exp.ap} PA) : souhaitez-vous Explorer (avancer sur la tuile révélée) ou Découvrir (révéler sans avancer) ? Vous pourrez ensuite faire pivoter la tuile.`;
+    document.getElementById('action-modal-backdrop').style.display = 'flex';
+  }
+
+  function closeActionModal() {
+    pendingSlot = null;
+    document.getElementById('action-modal-backdrop').style.display = 'none';
+  }
+
+  function beginTilePlacement(mode) {
+    if (!pendingSlot || gameOver) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp) || exp.ap < 1 || caveDeck.length === 0) {
+      closeActionModal();
+      return;
+    }
+
+    const { nx, ny, dirIndex } = pendingSlot;
+    closeActionModal();
+
+    const drawn = caveDeck.pop();
+    const initialRot = findInitialValidRotation(drawn.exits, dirIndex);
+
+    placingState = {
+      tile: drawn,
+      nx,
+      ny,
+      dirIndex,
+      mode,
+      rotation: initialRot
+    };
+
+    const actionLabel = mode === 'explore' ? 'EXPLORER' : 'DÉCOUVRIR';
+    setLog(`${actionLabel} : tuile "${drawn.type}" révélée — pivotez-la (R ou bouton) puis validez la pose.`);
+    render();
+  }
+
+  function rotatePlacingTile() {
+    if (!placingState) return;
+    placingState.rotation = (placingState.rotation + 1) % 4;
+    const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
+    setLog(valid
+      ? `Tuile "${placingState.tile.type}" pivotée (${placingState.rotation * 90}°) — connexion valide.`
+      : `Tuile "${placingState.tile.type}" pivotée (${placingState.rotation * 90}°) — pas de connexion vers votre tuile !`
+    );
+    render();
+  }
+
+  function confirmPlacingTile() {
+    if (!placingState || gameOver) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) {
+      placingState = null;
+      render();
+      return;
+    }
+
+    const { tile, nx, ny, dirIndex, mode, rotation } = placingState;
+    if (!isRotationConnectedToOrigin(tile.exits, rotation, dirIndex)) {
+      setLog("Orientation invalide : la tuile doit avoir un passage relié à votre tuile.");
+      return;
+    }
+
+    const placed = {
+      ...tile,
+      x: nx,
+      y: ny,
+      rotation,
+      flooded: false,
+      rubble: tile.kind === 'rubble'
+    };
+    grid[`${nx},${ny}`] = placed;
+    exp.ap -= 1;
+    placingState = null;
+
+    if (mode === 'explore') {
+      exp.x = nx;
+      exp.y = ny;
+      setLog(`${exp.name} EXPLORE "${placed.type}" et avance dessus (-1 PA).`);
+      applyEnteringTileEffects(exp, placed);
+    } else {
+      setLog(`${exp.name} DÉCOUVRE "${placed.type}" sans avancer (-1 PA).`);
+    }
+
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function handleTileClick(tx, ty) {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) {
+      setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
+      return;
+    }
+    if (tx === exp.x && ty === exp.y) return;
+
+    const dx = tx - exp.x;
+    const dy = ty - exp.y;
+    const dirIndex = DIRS.findIndex(d => d.dx === dx && d.dy === dy);
+    if (dirIndex === -1) {
+      setLog("Déplacement uniquement vers une tuile adjacente.");
+      return;
+    }
+
+    const currObj = grid[`${exp.x},${exp.y}`];
+    const targObj = grid[`${tx},${ty}`];
+    const currExits = getRotatedExits(currObj.exits, currObj.rotation);
+    const targExits = getRotatedExits(targObj.exits, targObj.rotation);
+
+    if (currExits[dirIndex] !== 1 || targExits[DIRS[dirIndex].opp] !== 1) {
+      setLog("Paroi : aucun passage relié entre ces deux tuiles.");
+      return;
+    }
+    if (currObj.rubble) {
+      setLog("Impossible de quitter une tuile avec un marqueur Éboulis.");
+      return;
+    }
+    if (targObj.rubble) {
+      setLog("Impossible d'entrer sur une tuile avec un marqueur Éboulis.");
+      return;
+    }
+    if (targObj.flooded) {
+      setLog("Tuile inondée : action Nager (2 PA) requise pour y entrer.");
+      return;
+    }
+    if (targObj.kind === 'tight') {
+      setLog("Boyau (Rétrécissement) : action dédiée (2 PA) requise pour y entrer.");
+      return;
+    }
+    if (exp.ap < 1) {
+      setLog(`${exp.name} n'a plus de PA.`);
+      return;
+    }
+
+    exp.x = tx;
+    exp.y = ty;
+    exp.ap -= 1;
+    setLog(`${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
+    applyEnteringTileEffects(exp, targObj);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function useOverexert() {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.overexerted) {
+      setLog(`${exp.name} s'est déjà dépassé ce tour.`);
+      return;
+    }
+    exp.overexerted = true;
+    exp.ap += 1;
+    setLog(`⚡ ${exp.name} se dépasse (+1 PA) — jet de talent en fin de tour de ce spéléo.`);
+    render();
+  }
+
+  function useHealAction() {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Soigner coûte 2 PA.");
+      return;
+    }
+
+    const target = explorers.find(e => !e.escaped && e.x === exp.x && e.y === exp.y && e.hp < e.maxHp);
+    if (!target) {
+      setLog("Aucun spéléologue blessé sur cette tuile.");
+      return;
+    }
+
+    const wasUnconscious = target.hp === 0;
+    exp.ap -= 2;
+    target.hp = Math.min(target.maxHp, target.hp + 1);
+    setLog(wasUnconscious
+      ? `💚 ${exp.name} réanime ${target.name} (+1 PV) !`
+      : `💚 ${exp.name} soigne ${target.name} (+1 PV).`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function clearRubbleAction() {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Dégager des éboulis coûte 2 PA.");
+      return;
+    }
+
+    const curr = grid[`${exp.x},${exp.y}`];
+    let targetTile = curr && curr.rubble ? curr : null;
+    if (!targetTile) {
+      for (let d = 0; d < 4; d++) {
+        const adj = grid[`${exp.x + DIRS[d].dx},${exp.y + DIRS[d].dy}`];
+        if (adj && adj.rubble) {
+          targetTile = adj;
+          break;
+        }
+      }
+    }
+    if (!targetTile) {
+      setLog("Aucun marqueur Éboulis sur cette tuile ou une tuile adjacente.");
+      return;
+    }
+
+    exp.ap -= 2;
+    targetTile.rubble = false;
+    setLog(`⛏️ ${exp.name} dégage les éboulis (-2 PA).`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function useHideAction() {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Se cacher coûte 2 PA.");
+      return;
+    }
+
+    exp.ap -= 2;
+    const check = skillCheck(exp, 0);
+    if (check.success) {
+      exp.hiddenThisTurn = true;
+      setLog(`🫥 ${exp.name} réussit à se cacher (${check.roll}) pour le reste du tour.`);
+    } else {
+      setLog(`❌ ${exp.name} échoue à se cacher (${check.roll}).`);
+    }
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  function resolveOverexertForExplorer(exp) {
+    if (!gameOver && !exp.escaped && exp.hp > 0 && exp.overexerted) {
+      const check = skillCheck(exp, 0);
+      if (!check.success) {
+        damageExplorer(exp, 1, `⚡ Effort excessif raté (${check.roll}) : ${exp.name} perd 1 PV.`, 'overexert');
+      } else {
+        setLog(`⚡ Effort excessif réussi (${check.roll}) pour ${exp.name}.`);
+      }
+    }
+    exp.overexerted = false;
+  }
+
+  function finishCurrentExplorerTurn() {
+    if (gameOver || placingState) return;
+    const exp = getActiveExplorer();
+    if (!exp) return;
+
+    resolveOverexertForExplorer(exp);
+    exp.actedThisTurn = true;
+    exp.ap = 0;
+
+    if (gameOver) {
+      render();
+      return;
+    }
+
+    queuePos++;
+    if (queuePos < turnQueue.length) {
+      activeIndex = turnQueue[queuePos];
+      setLog(`Au tour de ${explorers[activeIndex].name} (${explorers[activeIndex].ap} PA).`);
+      render();
+    } else {
+      runEndOfActionPhaseSequence();
+    }
+  }
+
+  function advanceIfNoApOrUnconscious() {
+    if (gameOver) return;
+    const exp = getActiveExplorer();
+    if (!exp) return;
+    if (!isConscious(exp) || exp.ap <= 0) {
+      finishCurrentExplorerTurn();
+    }
+  }
+
+  function getConnectedNeighbors(x, y) {
+    const tile = grid[`${x},${y}`];
+    if (!tile) return [];
+    const exits = getRotatedExits(tile.exits, tile.rotation);
+    const res = [];
+    for (let d = 0; d < 4; d++) {
+      if (exits[d] === 1) {
+        const nx = x + DIRS[d].dx;
+        const ny = y + DIRS[d].dy;
+        const nTile = grid[`${nx},${ny}`];
+        if (nTile) {
+          const nExits = getRotatedExits(nTile.exits, nTile.rotation);
+          if (nExits[DIRS[d].opp] === 1) {
+            res.push({ x: nx, y: ny });
+          }
+        }
+      }
+    }
+    return res;
+  }
+
+  function findNearestTargetForHorror(h) {
+    const candidates = explorers.filter(e =>
+      !e.escaped &&
+      e.hp > 0 &&
+      !e.hiddenThisTurn &&
+      grid[`${e.x},${e.y}`]?.kind !== 'exit'
+    );
+    if (candidates.length === 0) return null;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const c of candidates) {
+      const d = Math.abs(c.x - h.x) + Math.abs(c.y - h.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  function stepSingleHorror(h) {
+    const target = findNearestTargetForHorror(h);
+    if (!target) return;
+
+    const onSame = explorers.find(p => !p.escaped && p.hp > 0 && p.x === h.x && p.y === h.y);
+    if (onSame) {
+      onSame.hp = 0;
+      onSame.ap = 0;
+      setLog(`👹 Une Horreur frappe ${onSame.name} qui tombe inconscient !`);
+      checkEndOfGameConditions();
+      return;
+    }
+
+    const queue = [{ x: h.x, y: h.y, firstStep: null }];
+    const visited = new Set([`${h.x},${h.y}`]);
+
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      if (curr.x === target.x && curr.y === target.y && curr.firstStep) {
+        h.x = curr.firstStep.x;
+        h.y = curr.firstStep.y;
+        const hit = explorers.find(p => !p.escaped && p.hp > 0 && p.x === h.x && p.y === h.y);
+        if (hit) {
+          hit.hp = 0;
+          hit.ap = 0;
+          setLog(`👹 Une Horreur rejoint ${hit.name} qui tombe inconscient !`);
+          checkEndOfGameConditions();
+        }
+        return;
+      }
+
+      for (const n of getConnectedNeighbors(curr.x, curr.y)) {
+        const key = `${n.x},${n.y}`;
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push({ x: n.x, y: n.y, firstStep: curr.firstStep || n });
+        }
+      }
+    }
+  }
+
+  function runHorrorPhase() {
+    for (const h of horrors) {
+      if (gameOver) return;
+      stepSingleHorror(h);
+    }
+  }
+
+  function spawnHorrorAtNearestHorrorTile() {
+    if (horrors.length >= 3) return null;
+    const horrorTiles = Object.values(grid).filter(t => t.kind === 'horror_tile');
+    if (horrorTiles.length === 0) return null;
+
+    const conscious = explorers.filter(e => !e.escaped && e.hp > 0 && grid[`${e.x},${e.y}`]?.kind !== 'exit');
+    let chosenTile = horrorTiles[0];
+
+    if (conscious.length > 0) {
+      let bestDist = Infinity;
+      for (const ht of horrorTiles) {
+        const minD = Math.min(...conscious.map(c => Math.abs(ht.x - c.x) + Math.abs(ht.y - c.y)));
+        if (minD < bestDist) {
+          bestDist = minD;
+          chosenTile = ht;
+        }
+      }
+    }
+
+    const newH = { id: Date.now() + Math.random(), x: chosenTile.x, y: chosenTile.y };
+    horrors.push(newH);
+
+    explorers.forEach(p => {
+      if (!p.escaped && p.hp > 0 && p.x === newH.x && p.y === newH.y) {
+        p.hp = 0;
+        p.ap = 0;
+        setLog(`👹 Apparition d'une Horreur : ${p.name} tombe inconscient !`);
+      }
+    });
+
+    checkEndOfGameConditions();
+    return newH;
+  }
+
+  function resolveDangerCard(card) {
+    let summary = `Danger : ${card.title}`;
+
+    if (card.kind === 'time_out') {
+      timeExpired = true;
+      document.getElementById('time-out-badge').style.display = 'inline-block';
+      summary = "TEMPS ÉCOULÉ ! Les ténèbres envahissent la caverne...";
+      explorers.forEach(exp => {
+        if (!exp.escaped && grid[`${exp.x},${exp.y}`]?.kind !== 'exit') {
+          const check = skillCheck(exp, 0);
+          if (!check.success) {
+            exp.hp = 0;
+            exp.ap = 0;
+          }
+        }
+      });
+      checkEndOfGameConditions();
+      showDangerBanner(summary);
+      return;
+    }
+
+    gasSurgeActive = false;
+
+    for (let m = 0; m < card.mult; m++) {
+      if (gameOver) break;
+
+      if (card.kind === 'tremor') {
+        explorers.forEach(exp => {
+          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind !== 'exit') {
+            const check = skillCheck(exp, 0);
+            if (!check.success) damageExplorer(exp, 1, null, 'tremor');
+          }
+        });
+      } else if (card.kind === 'flood') {
+        Object.values(grid).forEach(t => {
+          if (t.kind === 'floodable') t.flooded = true;
+        });
+        explorers.forEach(exp => {
+          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.flooded) {
+            damageExplorer(exp, 1, null, 'flood');
+          }
+        });
+      } else if (card.kind === 'gas') {
+        gasSurgeActive = true;
+        explorers.forEach(exp => {
+          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind === 'gas') {
+            damageExplorer(exp, 2, null, 'gas');
+          }
+        });
+      } else if (card.kind === 'rubble') {
+        const d = rollD6();
+        Object.values(grid).forEach(t => {
+          if (t.kind === 'rubble' && !t.rubble && t.dieTarget && t.dieTarget.includes(d)) {
+            t.rubble = true;
+            explorers.forEach(exp => {
+              if (!exp.escaped && exp.hp > 0 && exp.x === t.x && exp.y === t.y) {
+                damageExplorer(exp, 3, null, 'rubble');
+              }
+            });
+          }
+        });
+      } else if (card.kind === 'horror') {
+        runHorrorPhase();
+        if (!gameOver) spawnHorrorAtNearestHorrorTile();
+      }
+    }
+
+    showDangerBanner(summary);
+  }
+
+  function runEndOfActionPhaseSequence() {
+    runHorrorPhase();
+    if (gameOver) {
+      render();
+      return;
+    }
+
+    if (dangerDeck.length > 0) {
+      const card = dangerDeck.pop();
+      resolveDangerCard(card);
+    }
+    if (gameOver) {
+      render();
+      return;
+    }
+
+    turn++;
+    firstExplorerIndex = (firstExplorerIndex + 1) % explorers.length;
+    explorers.forEach(exp => {
+      exp.hiddenThisTurn = false;
+      exp.actedThisTurn = false;
+      exp.overexerted = false;
+      exp.ap = (!exp.escaped && exp.hp > 0) ? exp.maxAp : 0;
+    });
+
+    turnQueue = buildTurnQueue(firstExplorerIndex);
+    queuePos = 0;
+    if (turnQueue.length > 0) {
+      activeIndex = turnQueue[0];
+      setLog(`Tour ${turn} — Au tour de ${explorers[activeIndex].name} (${explorers[activeIndex].ap} PA).`);
+    } else {
+      checkEndOfGameConditions();
+    }
+
+    render();
+  }
+
+  function getPawnOffset(index) {
+    const offsets = [
+      { ox: -13, oy: -11 },
+      { ox: 13, oy: -11 },
+      { ox: -13, oy: 12 },
+      { ox: 13, oy: 12 }
+    ];
+    return offsets[index % offsets.length];
+  }
+
+  function render() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+
+    Object.values(grid).forEach(tile => {
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
+      el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
+
+      let markersHTML = '';
+      if (tile.flooded) markersHTML += `<span class="marker-tag" style="background:#1d4ed8;">EAU</span>`;
+      if (tile.rubble) markersHTML += `<span class="marker-tag" style="background:#b45309;">ÉBOULIS</span>`;
+
+      el.innerHTML =
+        createTileSVG(tile, tile.rotation) +
+        (markersHTML ? `<div class="tile-markers">${markersHTML}</div>` : '') +
+        (tile.label ? `<div class="tile-label">${tile.label}</div>` : '');
+
+      el.onclick = () => handleTileClick(tile.x, tile.y);
+      board.appendChild(el);
+    });
+
+    // Prévisualisation interactive de la tuile en cours d'orientation
+    if (placingState) {
+      const pEl = document.createElement('div');
+      pEl.className = 'tile placing-preview';
+      pEl.style.left = `${placingState.nx * TILE_SIZE - TILE_SIZE / 2}px`;
+      pEl.style.top = `${placingState.ny * TILE_SIZE - TILE_SIZE / 2}px`;
+      pEl.innerHTML =
+        createTileSVG(placingState.tile, placingState.rotation) +
+        (placingState.tile.label ? `<div class="tile-label">${placingState.tile.label}</div>` : '');
+      board.appendChild(pEl);
+    }
+
+    const exp = getActiveExplorer();
+    if (!gameOver && !placingState && exp && isConscious(exp) && exp.ap >= 1 && caveDeck.length > 0) {
+      const pTile = grid[`${exp.x},${exp.y}`];
+      if (pTile) {
+        const pExits = getRotatedExits(pTile.exits, pTile.rotation);
+        for (let d = 0; d < 4; d++) {
+          if (pExits[d] === 1) {
+            const nx = exp.x + DIRS[d].dx;
+            const ny = exp.y + DIRS[d].dy;
+            if (!grid[`${nx},${ny}`]) {
+              const slot = document.createElement('div');
+              slot.className = 'slot';
+              slot.style.left = `${nx * TILE_SIZE - TILE_SIZE / 2}px`;
+              slot.style.top = `${ny * TILE_SIZE - TILE_SIZE / 2}px`;
+              slot.innerHTML = `?<span>EXPL / DÉC</span>`;
+              slot.onclick = () => openActionModalForSlot(nx, ny);
+              board.appendChild(slot);
+            }
+          }
+        }
+      }
+    }
+
+    explorers.forEach((p, idx) => {
+      if (p.escaped) return;
+      const off = getPawnOffset(idx);
+      const pawn = document.createElement('div');
+      pawn.className = `pawn ${idx === activeIndex && !gameOver ? 'active' : ''} ${p.hp === 0 ? 'unconscious' : ''}`;
+      pawn.style.background = p.color;
+      pawn.style.left = `${p.x * TILE_SIZE + off.ox}px`;
+      pawn.style.top = `${p.y * TILE_SIZE + off.oy}px`;
+      pawn.textContent = p.hp === 0 ? 'KO' : p.short;
+      board.appendChild(pawn);
+    });
+
+    horrors.forEach((h, idx) => {
+      const hEl = document.createElement('div');
+      hEl.className = 'horror';
+      const jitterX = (idx - 1) * 7;
+      hEl.style.left = `${h.x * TILE_SIZE + jitterX}px`;
+      hEl.style.top = `${h.y * TILE_SIZE}px`;
+      hEl.innerHTML = `<span>H</span>`;
+      board.appendChild(hEl);
+    });
+
+    const teamBar = document.getElementById('team-bar');
+    teamBar.innerHTML = '';
+    explorers.forEach((p, idx) => {
+      const isCurrent = idx === activeIndex && !gameOver;
+      const statusText = p.escaped
+        ? 'SORTI'
+        : (p.hp === 0 ? 'INCONSCIENT' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`));
+
+      const card = document.createElement('div');
+      card.className = `explorer-card ${isCurrent ? 'active' : ''} ${p.actedThisTurn ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''}`;
+      card.innerHTML = `
+        <div class="explorer-top">
+          <span><i class="dot" style="background:${p.color}"></i>${p.name}${idx === firstExplorerIndex ? ' ★' : ''}</span>
+          <span class="hp-val ${p.hp <= 1 ? 'low' : ''}">${p.hp}/${p.maxHp} PV</span>
+        </div>
+        <div class="explorer-meta">
+          <span>${p.hiddenThisTurn ? 'Caché' : (isCurrent ? 'À jouer' : 'En attente')}</span>
+          <span>${statusText}</span>
+        </div>
+      `;
+      teamBar.appendChild(card);
+    });
+
+    const canAct = !gameOver && !placingState && exp && isConscious(exp);
+    document.getElementById('turn-count').textContent = turn;
+    document.getElementById('active-name').textContent = exp ? exp.name : '-';
+    document.getElementById('ap-count').textContent = canAct ? `${exp.ap}` : (placingState && exp ? `${exp.ap}` : '0');
+    document.getElementById('deck-count').textContent = caveDeck.length;
+    document.getElementById('horror-count').textContent = horrors.length;
+    document.getElementById('danger-count').textContent = dangerDeck.length;
+
+    document.getElementById('normal-controls').style.display = placingState ? 'none' : 'flex';
+    document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
+    document.getElementById('footer-status').textContent = placingState
+      ? `Orientation : ${placingState.rotation * 90}° (${placingState.tile.type})`
+      : 'Révélée à la pose';
+
+    if (placingState) {
+      const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
+      document.getElementById('btn-confirm-placing').disabled = !valid;
+    }
+
+    document.getElementById('btn-overexert').disabled = !canAct || exp.overexerted;
+    document.getElementById('btn-heal').disabled = !canAct || exp.ap < 2;
+    document.getElementById('btn-clear').disabled = !canAct || exp.ap < 2;
+    document.getElementById('btn-hide').disabled = !canAct || exp.ap < 2;
+  }
+
+  const viewport = document.getElementById('viewport');
+  const boardEl = document.getElementById('board');
+
+  function updateBoardTransform() {
+    boardEl.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.scale})`;
+  }
+
+  function centerCamera() {
+    const exp = getActiveExplorer() || explorers[0];
+    if (!exp) return;
+    cam.x = -exp.x * TILE_SIZE * cam.scale;
+    cam.y = -exp.y * TILE_SIZE * cam.scale;
+    updateBoardTransform();
+  }
+
+  viewport.addEventListener('pointerdown', e => {
+    if (e.target.classList.contains('slot') || e.target.closest('.tile')) return;
+    isDragging = true;
+    startDrag = { x: e.clientX - cam.x, y: e.clientY - cam.y };
+  });
+
+  window.addEventListener('pointermove', e => {
+    if (!isDragging) return;
+    cam.x = e.clientX - startDrag.x;
+    cam.y = e.clientY - startDrag.y;
+    updateBoardTransform();
+  });
+
+  window.addEventListener('pointerup', () => isDragging = false);
+
+  viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+    cam.scale = Math.min(Math.max(0.4, cam.scale * zoomFactor), 2.5);
+    updateBoardTransform();
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'r' && placingState) {
+      rotatePlacingTile();
+    }
+  });
+
+  window.addEventListener('DOMContentLoaded', initGame);
+</script>
+</body>
+</html>
