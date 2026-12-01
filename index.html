@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.1.4</title>
+  <title>Last Light Below — v1.2.0</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -468,6 +468,8 @@
     button.swim:hover { background: #2563eb; }
     button.crawl { background: #6b21a8; border-color: #c084fc; color: #fff; }
     button.crawl:hover { background: #7e22ce; }
+    button.rope { background: #92400e; border-color: #fbbf24; color: #fef3c7; }
+    button.rope:hover { background: #b45309; }
     button.heal { background: #166534; border-color: #22c55e; color: #fff; }
     button.warn { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -516,7 +518,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.1.4</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.0</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -540,7 +542,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.1.4).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.0).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -566,6 +568,15 @@
     <h3>Soigner (2 PA) — Choisir une cible</h3>
     <p id="heal-modal-desc">Quel spéléologue doit regagner 1 point de vie ?</p>
     <div id="heal-target-list" class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- Pop-up : Choix de passage pour Poser une corde -->
+<div id="rope-modal-backdrop" class="modal-backdrop">
+  <div class="modal-card">
+    <h3>Poser une corde (2 PA)</h3>
+    <p id="rope-modal-desc">Choisissez le passage à sécuriser avec une corde (jet de dé 4+ requis).</p>
+    <div id="rope-target-list" class="modal-actions"></div>
   </div>
 </div>
 
@@ -607,11 +618,12 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.1.4</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.0</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
   <div class="controls" id="normal-controls">
+    <button id="btn-rope" class="rope" onclick="openRopeAction()">Poser corde (2 PA)</button>
     <button id="btn-crawl" class="crawl" onclick="startCrawlMode()">Ramper (2 PA)</button>
     <button id="btn-swim" class="swim" onclick="startSwimMode()">Nager (2 PA)</button>
     <button id="btn-run" class="run" onclick="startRunAction()">Courir (2 PA · max 3)</button>
@@ -637,14 +649,14 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.1.4';
+  const APP_VERSION = 'v1.2.0';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
-    { dx: 0, dy: -1, opp: 2 },
-    { dx: 1, dy: 0, opp: 3 },
-    { dx: 0, dy: 1, opp: 0 },
-    { dx: -1, dy: 0, opp: 1 }
+    { dx: 0, dy: -1, opp: 2, label: 'Nord (Haut)' },
+    { dx: 1, dy: 0, opp: 3, label: 'Est (Droite)' },
+    { dx: 0, dy: 1, opp: 0, label: 'Sud (Bas)' },
+    { dx: -1, dy: 0, opp: 1, label: 'Ouest (Gauche)' }
   ];
 
   const RUBBLE_DIE_PAIRS = [
@@ -724,6 +736,7 @@
   let swimmingMode = false;
   let crawlingMode = false;
   let healModalOpen = false;
+  let ropeModalOpen = false;
 
   // Animation de tirage du Danger
   let dangerSpinning = false;
@@ -742,7 +755,7 @@
   let isDragging = false, startDrag = { x: 0, y: 0 };
 
   function isModalOrAnimationBlocking() {
-    return Boolean(currentDiceRequest || dangerSpinning || dangerReadyToApply || healModalOpen);
+    return Boolean(currentDiceRequest || dangerSpinning || dangerReadyToApply || healModalOpen || ropeModalOpen);
   }
 
   function clearMovementModes() {
@@ -876,7 +889,9 @@
         label: 'DÉPART',
         flooded: false,
         rubble: false,
-        dieTarget: null
+        dieTarget: null,
+        entryDir: null,
+        ropes: [false, false, false, false]
       }
     };
 
@@ -909,6 +924,7 @@
     swimmingMode = false;
     crawlingMode = false;
     healModalOpen = false;
+    ropeModalOpen = false;
     dangerSpinning = false;
     drawnDangerCard = null;
     dangerReadyToApply = false;
@@ -920,6 +936,7 @@
 
     closeActionModal();
     closeHealModal();
+    closeRopeModal();
     document.getElementById('danger-modal-backdrop').style.display = 'none';
     document.getElementById('dice-modal-backdrop').style.display = 'none';
     document.getElementById('time-out-badge').style.display = 'none';
@@ -949,6 +966,28 @@
     return res;
   }
 
+  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde
+  function doesTileDirRequireRope(tile, dir) {
+    if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return false;
+    const exits = getRotatedExits(tile.exits, tile.rotation);
+    if (exits[dir] !== 1) return false;
+    if (tile.entryDir === null || tile.entryDir === undefined) return false;
+
+    if (tile.kind === 'drop') {
+      // Chute : le retour par le côté d'entrée nécessite une corde
+      return dir === tile.entryDir;
+    }
+    if (tile.kind === 'ledge') {
+      // Corniche : avancer vers la sortie opposée (traverser) nécessite une corde
+      return dir !== tile.entryDir;
+    }
+    return false;
+  }
+
+  function isTileDirRopeSecured(tile, dir) {
+    return Boolean(tile && tile.ropes && tile.ropes[dir]);
+  }
+
   function createTileSVG(tile, rot) {
     const exits = getRotatedExits(tile.exits, rot);
     const c = tile.color || '#3f3f46';
@@ -957,6 +996,33 @@
     if (exits[1]) paths += `<rect x="55" y="33" width="35" height="24" fill="${c}" />`;
     if (exits[2]) paths += `<rect x="33" y="55" width="24" height="35" fill="${c}" />`;
     if (exits[3]) paths += `<rect x="0" y="33" width="35" height="24" fill="${c}" />`;
+
+    // Repères visuels Chute / Corniche et Cordes posées
+    const dirCoords = [
+      { x1: 33, y1: 14, x2: 57, y2: 14, cx: 45, cy: 16 }, // Nord (0)
+      { x1: 76, y1: 33, x2: 76, y2: 57, cx: 74, cy: 45 }, // Est (1)
+      { x1: 33, y1: 76, x2: 57, y2: 76, cx: 45, cy: 74 }, // Sud (2)
+      { x1: 14, y1: 33, x2: 14, y2: 57, cx: 16, cy: 45 }  // Ouest (3)
+    ];
+
+    if (tile.kind === 'drop' || tile.kind === 'ledge') {
+      for (let d = 0; d < 4; d++) {
+        if (exits[d] !== 1) continue;
+        const coord = dirCoords[d];
+        const hasRope = isTileDirRopeSecured(tile, d);
+        const needsRope = doesTileDirRequireRope(tile, d);
+
+        if (hasRope) {
+          paths += `<line x1="45" y1="45" x2="${coord.cx}" y2="${coord.cy}" stroke="#fbbf24" stroke-width="4" stroke-dasharray="4 3" stroke-linecap="round" />`;
+          paths += `<circle cx="${coord.cx}" cy="${coord.cy}" r="4.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.5" />`;
+        } else if (needsRope) {
+          paths += `<line x1="${coord.x1}" y1="${coord.y1}" x2="${coord.x2}" y2="${coord.y2}" stroke="#f87171" stroke-width="3.5" stroke-dasharray="3 2" />`;
+        } else if (tile.entryDir === d) {
+          paths += `<circle cx="${coord.cx}" cy="${coord.cy}" r="3.5" fill="#38bdf8" opacity="0.85" />`;
+        }
+      }
+    }
+
     return `<svg viewBox="0 0 90 90">${paths}</svg>`;
   }
 
@@ -1211,7 +1277,17 @@
     }
   }
 
-  function applyEnteringTileEffects(exp, tile, afterEffects) {
+  // Enregistre le sens d'entrée sur une Chute ou une Corniche lors de sa première traversée
+  function registerTileEntryIfNeeded(tile, enteredFromDir) {
+    if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return;
+    if (tile.entryDir === null || tile.entryDir === undefined) {
+      tile.entryDir = enteredFromDir;
+    }
+  }
+
+  function applyEnteringTileEffects(exp, tile, enteredFromDir, afterEffects) {
+    registerTileEntryIfNeeded(tile, enteredFromDir);
+
     if (tile.kind === 'exit') {
       exp.escaped = true;
       exp.ap = 0;
@@ -1270,8 +1346,9 @@
     }
     const currExits = getRotatedExits(fromTile.exits, fromTile.rotation);
     const targExits = getRotatedExits(targTile.exits, targTile.rotation);
+    const oppDir = DIRS[dirIndex].opp;
 
-    if (currExits[dirIndex] !== 1 || targExits[DIRS[dirIndex].opp] !== 1) {
+    if (currExits[dirIndex] !== 1 || targExits[oppDir] !== 1) {
       return { ok: false, reason: "Paroi : aucun passage relié entre ces deux tuiles." };
     }
     if (fromTile.rubble) {
@@ -1280,11 +1357,160 @@
     if (targTile.rubble) {
       return { ok: false, reason: "Impossible d'entrer sur une tuile avec un marqueur Éboulis." };
     }
+
+    // Vérification des restrictions Chute / Corniche au départ de fromTile
+    if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
+      if (fromTile.kind === 'drop') {
+        return { ok: false, reason: "Chute : posez une corde (2 PA) sur le chemin retour pour remonter." };
+      }
+      if (fromTile.kind === 'ledge') {
+        return { ok: false, reason: "Corniche : posez une corde (2 PA) pour traverser vers l'avant." };
+      }
+    }
+
+    // Vérification si on aborde une Chute/Corniche déjà orientée par un passage nécessitant une corde
+    if (doesTileDirRequireRope(targTile, oppDir) && !isTileDirRopeSecured(targTile, oppDir)) {
+      if (targTile.kind === 'drop') {
+        return { ok: false, reason: "Chute : ce côté nécessite une corde posée pour être franchi." };
+      }
+      if (targTile.kind === 'ledge') {
+        return { ok: false, reason: "Corniche : ce côté nécessite une corde posée pour être franchi." };
+      }
+    }
+
     if (targTile.kind === 'tight') {
       return { ok: true, apCost: 2, isSwim: false, isCrawl: true };
     }
     const apCost = targTile.flooded ? 2 : 1;
     return { ok: true, apCost, isSwim: Boolean(targTile.flooded), isCrawl: false };
+  }
+
+  // --- Action Poser une corde (2 PA + jet de dé 4+) ---
+  function getEligibleRopeTargets(exp) {
+    const options = [];
+    const seen = new Set();
+    const currTile = grid[`${exp.x},${exp.y}`];
+    if (!currTile) return options;
+
+    // 1. Passages bloqués sur la tuile actuelle (Chute ou Corniche)
+    if (currTile.kind === 'drop' || currTile.kind === 'ledge') {
+      for (let d = 0; d < 4; d++) {
+        if (doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d)) {
+          const key = `${currTile.x},${currTile.y}:${d}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            const actionText = currTile.kind === 'drop' ? 'remonter la Chute' : 'traverser la Corniche';
+            options.push({
+              tile: currTile,
+              dir: d,
+              label: `${currTile.type} actuelle — ${DIRS[d].label} (${actionText})`
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Chutes / Corniches adjacentes reliées dont le côté vers le joueur exige une corde
+    const currExits = getRotatedExits(currTile.exits, currTile.rotation);
+    for (let d = 0; d < 4; d++) {
+      if (currExits[d] !== 1) continue;
+      const nx = exp.x + DIRS[d].dx;
+      const ny = exp.y + DIRS[d].dy;
+      const adjTile = grid[`${nx},${ny}`];
+      const oppDir = DIRS[d].opp;
+      if (adjTile && (adjTile.kind === 'drop' || adjTile.kind === 'ledge')) {
+        if (doesTileDirRequireRope(adjTile, oppDir) && !isTileDirRopeSecured(adjTile, oppDir)) {
+          const key = `${adjTile.x},${adjTile.y}:${oppDir}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            options.push({
+              tile: adjTile,
+              dir: oppDir,
+              label: `${adjTile.type} adjacente (${DIRS[d].label}) — accès côté ${DIRS[oppDir].label}`
+            });
+          }
+        }
+      }
+    }
+
+    return options;
+  }
+
+  function closeRopeModal() {
+    ropeModalOpen = false;
+    document.getElementById('rope-modal-backdrop').style.display = 'none';
+  }
+
+  function executePlaceRopeOnTarget(exp, target) {
+    exp.ap -= 2;
+    enqueueDiceRolls([{
+      title: `Poser une corde — ${exp.name}`,
+      description: `${exp.name} tente d'ancrer une corde sur ${target.tile.type} (${DIRS[target.dir].label}) — 4+ requis.`,
+      onRolled: (val) => {
+        if (val >= 4) {
+          if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
+          target.tile.ropes[target.dir] = true;
+          setLog(`🪢 ${exp.name} fixe solidement une corde (${val}) sur ${target.tile.type} !`);
+          return 'Réussi (corde posée)';
+        } else {
+          setLog(`❌ ${exp.name} échoue à fixer la corde (${val}) — 2 PA dépensés.`);
+          return 'Échec (corde non fixée)';
+        }
+      }
+    }], () => {
+      advanceIfNoApOrUnconscious();
+      render();
+    });
+  }
+
+  function openRopeAction() {
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    clearMovementModes();
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+    if (exp.ap < 2) {
+      setLog("Poser une corde coûte 2 PA.");
+      return;
+    }
+
+    const targets = getEligibleRopeTargets(exp);
+    if (targets.length === 0) {
+      setLog("Aucune Chute ni Corniche à équiper d'une corde ici.");
+      return;
+    }
+
+    if (targets.length === 1) {
+      executePlaceRopeOnTarget(exp, targets[0]);
+      return;
+    }
+
+    ropeModalOpen = true;
+    const listEl = document.getElementById('rope-target-list');
+    listEl.innerHTML = '';
+    document.getElementById('rope-modal-desc').textContent =
+      `${exp.name} (2 PA) : choisissez où ancrer la corde (jet de dé 4+ requis).`;
+
+    targets.forEach((t, idx) => {
+      const btn = document.createElement('button');
+      btn.className = idx === 0 ? 'primary' : '';
+      btn.textContent = t.label;
+      btn.onclick = () => {
+        closeRopeModal();
+        executePlaceRopeOnTarget(exp, t);
+      };
+      listEl.appendChild(btn);
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Annuler';
+    cancelBtn.onclick = () => {
+      closeRopeModal();
+      render();
+    };
+    listEl.appendChild(cancelBtn);
+
+    document.getElementById('rope-modal-backdrop').style.display = 'flex';
+    render();
   }
 
   function getValidAdjacentRunTiles(exp) {
@@ -1448,6 +1674,14 @@
     const fromExits = getRotatedExits(fromTile.exits, fromTile.rotation);
     if (fromExits[dirIndex] !== 1 || grid[`${nx},${ny}`]) return;
 
+    if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
+      setLog(fromTile.kind === 'drop'
+        ? "Chute : posez une corde (2 PA) sur le chemin retour avant de remonter par ce côté."
+        : "Corniche : posez une corde (2 PA) pour traverser vers l'avant."
+      );
+      return;
+    }
+
     pendingSlot = { nx, ny, dirIndex };
     document.getElementById('modal-desc').textContent =
       `${exp.name} (${exp.ap} PA) : souhaitez-vous Explorer (avancer sur la tuile révélée) ou Découvrir (révéler sans avancer) ? Vous pourrez ensuite faire pivoter la tuile.`;
@@ -1513,13 +1747,16 @@
       return;
     }
 
+    const enteredFromDir = DIRS[dirIndex].opp;
     const placed = {
       ...tile,
       x: nx,
       y: ny,
       rotation,
       flooded: false,
-      rubble: false
+      rubble: false,
+      entryDir: (tile.kind === 'drop' || tile.kind === 'ledge') ? enteredFromDir : null,
+      ropes: [false, false, false, false]
     };
     grid[`${nx},${ny}`] = placed;
     exp.ap -= 1;
@@ -1529,7 +1766,7 @@
       exp.x = nx;
       exp.y = ny;
       setLog(`${exp.name} EXPLORE "${placed.type}" et avance dessus (-1 PA).`);
-      applyEnteringTileEffects(exp, placed, () => {
+      applyEnteringTileEffects(exp, placed, enteredFromDir, () => {
         advanceIfNoApOrUnconscious();
         render();
       });
@@ -1561,6 +1798,8 @@
       return;
     }
 
+    const enteredFromDir = DIRS[dirIndex].opp;
+
     if (runningState) {
       if (check.isSwim) {
         if (exp.ap < 2) {
@@ -1586,7 +1825,7 @@
       } else {
         setLog(`🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
       }
-      applyEnteringTileEffects(exp, targObj, () => {
+      applyEnteringTileEffects(exp, targObj, enteredFromDir, () => {
         if (runningState && (!isConscious(exp) || runningState.stepsLeft <= 0)) {
           const total = runningState.stepsUsed;
           runningState = null;
@@ -1620,7 +1859,7 @@
     } else {
       setLog(`${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
     }
-    applyEnteringTileEffects(exp, targObj, () => {
+    applyEnteringTileEffects(exp, targObj, enteredFromDir, () => {
       advanceIfNoApOrUnconscious();
       render();
     });
@@ -1976,7 +2215,6 @@
     checkEndOfGameConditions();
   }
 
-  // Apparition d'Horreurs sur les cases Horreur (< 7 cases) sans déplacement pour les nouvelles Horreurs
   function spawnHorrorsFromDangerCard() {
     if (horrors.length >= 3) return;
 
@@ -2122,7 +2360,6 @@
           }
         });
       } else if (card.kind === 'horror') {
-        // Déplacement supplémentaire des Horreurs existantes, puis apparition d'Horreurs (qui ne bougent pas ce tour)
         if (!gameOver) runHorrorPhase();
         if (!gameOver) spawnHorrorsFromDangerCard();
       }
@@ -2190,6 +2427,7 @@
       let markersHTML = '';
       if (tile.flooded) markersHTML += `<span class="marker-tag" style="background:#1d4ed8;">INONDÉE</span>`;
       if (tile.rubble) markersHTML += `<span class="marker-tag" style="background:#b45309;">ÉBOULIS</span>`;
+      if (tile.ropes && tile.ropes.some(Boolean)) markersHTML += `<span class="marker-tag" style="background:#92400e; border-color:#fbbf24; color:#fef3c7;">CORDE</span>`;
 
       el.innerHTML =
         createTileSVG(tile, tile.rotation) +
@@ -2219,6 +2457,7 @@
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
         for (let d = 0; d < 4; d++) {
           if (pExits[d] === 1) {
+            if (doesTileDirRequireRope(pTile, d) && !isTileDirRopeSecured(pTile, d)) continue;
             const nx = activeExp.x + DIRS[d].dx;
             const ny = activeExp.y + DIRS[d].dy;
             if (!grid[`${nx},${ny}`]) {
@@ -2308,10 +2547,12 @@
       document.getElementById('footer-status').textContent = 'Révélée à la pose';
     }
 
+    const hasRopeTarget = canAct && activeExp.ap >= 2 && getEligibleRopeTargets(activeExp).length > 0;
     const hasCrawlAdj = canAct && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
     const hasSwimAdj = canAct && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
     const hasHealTarget = canAct && activeExp.ap >= 2 && getEligibleHealTargets(activeExp).length > 0;
 
+    document.getElementById('btn-rope').disabled = !hasRopeTarget;
     document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
     document.getElementById('btn-run').disabled = !canAct || activeExp.ap < 2;
@@ -2359,6 +2600,14 @@
   }, { passive: false });
 
   window.addEventListener('keydown', e => {
+    if (ropeModalOpen) {
+      if (e.key === 'Escape') {
+        closeRopeModal();
+        render();
+      }
+      return;
+    }
+
     if (healModalOpen) {
       if (e.key === 'Escape') {
         closeHealModal();
