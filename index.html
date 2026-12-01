@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.1</title>
+  <title>Last Light Below — v1.2.2</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -518,7 +518,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.1</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.2</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -542,7 +542,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.1).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.2).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -618,7 +618,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.1</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.2</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -649,7 +649,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.1';
+  const APP_VERSION = 'v1.2.2';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -967,9 +967,14 @@
     return res;
   }
 
-  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde pour être franchie
-  // - Chute : revenir en arrière (direction d'où l'on est venu `lastFromDir`, ou côté opposé au dernier sens d'avancée) nécessite une corde
-  // - Corniche : avancer (poursuivre dans la même direction `lastMoveDir`, ou côté opposé à `lastFromDir`) nécessite une corde
+  function isTileDirRopeSecured(tile, dir) {
+    return Boolean(tile && tile.ropes && tile.ropes[dir]);
+  }
+
+  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde pour être franchie :
+  // - Chute (`drop`) : revenir en arrière (direction d'arrivée `lastFromDir`) exige une corde.
+  // - Corniche (`ledge`) : avancer (poursuivre dans la direction d'avancée `lastMoveDir`) exige une corde ;
+  //   revenir en arrière (vers `lastFromDir`, ou depuis l'autre côté une fois la corde posée) ne demande pas de reposer une corde.
   function doesTileDirRequireRope(tile, dir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return false;
     const exits = getRotatedExits(tile.exits, tile.rotation);
@@ -983,17 +988,16 @@
     }
 
     if (tile.kind === 'ledge') {
-      const forwardDir = (tile.lastMoveDir !== null && tile.lastMoveDir !== undefined)
-        ? tile.lastMoveDir
-        : ((tile.lastFromDir !== null && tile.lastFromDir !== undefined) ? DIRS[tile.lastFromDir].opp : null);
-      return forwardDir !== null && dir === forwardDir;
+      if (tile.lastMoveDir !== null && tile.lastMoveDir !== undefined) {
+        return dir === tile.lastMoveDir;
+      }
+      if (tile.lastFromDir !== null && tile.lastFromDir !== undefined) {
+        return dir === DIRS[tile.lastFromDir].opp;
+      }
+      return false;
     }
 
     return false;
-  }
-
-  function isTileDirRopeSecured(tile, dir) {
-    return Boolean(tile && tile.ropes && tile.ropes[dir]);
   }
 
   function createTileSVG(tile, rot) {
@@ -1282,10 +1286,13 @@
     }
   }
 
-  // Enregistre le sens de déplacement et d'arrivée sur une Chute ou Corniche
-  // moveDir : direction suivie pour entrer sur la tuile (0..3) ; enteredFromDir : côté d'où l'on vient (opp)
   function registerTileTraversal(tile, moveDir, enteredFromDir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return;
+    // Sur une Corniche, si l'on revient par une sortie déjà équipée d'une corde (ou en sens inverse d'une corde posée),
+    // on ne réinitialise pas le sens bloqué contre l'utilisateur.
+    if (tile.kind === 'ledge' && tile.ropes && tile.ropes.some(Boolean)) {
+      return;
+    }
     tile.lastFromDir = enteredFromDir;
     tile.lastMoveDir = moveDir;
   }
@@ -1363,8 +1370,6 @@
       return { ok: false, reason: "Impossible d'entrer sur une tuile avec un marqueur Éboulis." };
     }
 
-    // L'entrée sur une Chute ou une Corniche est toujours autorisée quel que soit le côté.
-    // En revanche, pour revenir en arrière sur une Chute ou avancer sur une Corniche, une corde est exigée.
     if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
       if (fromTile.kind === 'drop') {
         return { ok: false, reason: "Chute : posez une corde (2 PA) pour revenir en arrière." };
