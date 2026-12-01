@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.0</title>
+  <title>Last Light Below — v1.2.1</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -518,7 +518,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.1</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -542,7 +542,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.1).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -618,7 +618,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.1</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -649,7 +649,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.0';
+  const APP_VERSION = 'v1.2.1';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -890,7 +890,8 @@
         flooded: false,
         rubble: false,
         dieTarget: null,
-        entryDir: null,
+        lastFromDir: null,
+        lastMoveDir: null,
         ropes: [false, false, false, false]
       }
     };
@@ -966,21 +967,28 @@
     return res;
   }
 
-  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde
+  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde pour être franchie
+  // - Chute : revenir en arrière (direction d'où l'on est venu `lastFromDir`, ou côté opposé au dernier sens d'avancée) nécessite une corde
+  // - Corniche : avancer (poursuivre dans la même direction `lastMoveDir`, ou côté opposé à `lastFromDir`) nécessite une corde
   function doesTileDirRequireRope(tile, dir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return false;
     const exits = getRotatedExits(tile.exits, tile.rotation);
     if (exits[dir] !== 1) return false;
-    if (tile.entryDir === null || tile.entryDir === undefined) return false;
 
     if (tile.kind === 'drop') {
-      // Chute : le retour par le côté d'entrée nécessite une corde
-      return dir === tile.entryDir;
+      const backDir = (tile.lastFromDir !== null && tile.lastFromDir !== undefined)
+        ? tile.lastFromDir
+        : ((tile.lastMoveDir !== null && tile.lastMoveDir !== undefined) ? DIRS[tile.lastMoveDir].opp : null);
+      return backDir !== null && dir === backDir;
     }
+
     if (tile.kind === 'ledge') {
-      // Corniche : avancer vers la sortie opposée (traverser) nécessite une corde
-      return dir !== tile.entryDir;
+      const forwardDir = (tile.lastMoveDir !== null && tile.lastMoveDir !== undefined)
+        ? tile.lastMoveDir
+        : ((tile.lastFromDir !== null && tile.lastFromDir !== undefined) ? DIRS[tile.lastFromDir].opp : null);
+      return forwardDir !== null && dir === forwardDir;
     }
+
     return false;
   }
 
@@ -997,12 +1005,11 @@
     if (exits[2]) paths += `<rect x="33" y="55" width="24" height="35" fill="${c}" />`;
     if (exits[3]) paths += `<rect x="0" y="33" width="35" height="24" fill="${c}" />`;
 
-    // Repères visuels Chute / Corniche et Cordes posées
     const dirCoords = [
-      { x1: 33, y1: 14, x2: 57, y2: 14, cx: 45, cy: 16 }, // Nord (0)
-      { x1: 76, y1: 33, x2: 76, y2: 57, cx: 74, cy: 45 }, // Est (1)
-      { x1: 33, y1: 76, x2: 57, y2: 76, cx: 45, cy: 74 }, // Sud (2)
-      { x1: 14, y1: 33, x2: 14, y2: 57, cx: 16, cy: 45 }  // Ouest (3)
+      { x1: 33, y1: 14, x2: 57, y2: 14, cx: 45, cy: 16 },
+      { x1: 76, y1: 33, x2: 76, y2: 57, cx: 74, cy: 45 },
+      { x1: 33, y1: 76, x2: 57, y2: 76, cx: 45, cy: 74 },
+      { x1: 14, y1: 33, x2: 14, y2: 57, cx: 16, cy: 45 }
     ];
 
     if (tile.kind === 'drop' || tile.kind === 'ledge') {
@@ -1017,8 +1024,6 @@
           paths += `<circle cx="${coord.cx}" cy="${coord.cy}" r="4.5" fill="#fbbf24" stroke="#78350f" stroke-width="1.5" />`;
         } else if (needsRope) {
           paths += `<line x1="${coord.x1}" y1="${coord.y1}" x2="${coord.x2}" y2="${coord.y2}" stroke="#f87171" stroke-width="3.5" stroke-dasharray="3 2" />`;
-        } else if (tile.entryDir === d) {
-          paths += `<circle cx="${coord.cx}" cy="${coord.cy}" r="3.5" fill="#38bdf8" opacity="0.85" />`;
         }
       }
     }
@@ -1277,16 +1282,16 @@
     }
   }
 
-  // Enregistre le sens d'entrée sur une Chute ou une Corniche lors de sa première traversée
-  function registerTileEntryIfNeeded(tile, enteredFromDir) {
+  // Enregistre le sens de déplacement et d'arrivée sur une Chute ou Corniche
+  // moveDir : direction suivie pour entrer sur la tuile (0..3) ; enteredFromDir : côté d'où l'on vient (opp)
+  function registerTileTraversal(tile, moveDir, enteredFromDir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return;
-    if (tile.entryDir === null || tile.entryDir === undefined) {
-      tile.entryDir = enteredFromDir;
-    }
+    tile.lastFromDir = enteredFromDir;
+    tile.lastMoveDir = moveDir;
   }
 
-  function applyEnteringTileEffects(exp, tile, enteredFromDir, afterEffects) {
-    registerTileEntryIfNeeded(tile, enteredFromDir);
+  function applyEnteringTileEffects(exp, tile, moveDir, enteredFromDir, afterEffects) {
+    registerTileTraversal(tile, moveDir, enteredFromDir);
 
     if (tile.kind === 'exit') {
       exp.escaped = true;
@@ -1358,23 +1363,14 @@
       return { ok: false, reason: "Impossible d'entrer sur une tuile avec un marqueur Éboulis." };
     }
 
-    // Vérification des restrictions Chute / Corniche au départ de fromTile
+    // L'entrée sur une Chute ou une Corniche est toujours autorisée quel que soit le côté.
+    // En revanche, pour revenir en arrière sur une Chute ou avancer sur une Corniche, une corde est exigée.
     if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
       if (fromTile.kind === 'drop') {
-        return { ok: false, reason: "Chute : posez une corde (2 PA) sur le chemin retour pour remonter." };
+        return { ok: false, reason: "Chute : posez une corde (2 PA) pour revenir en arrière." };
       }
       if (fromTile.kind === 'ledge') {
-        return { ok: false, reason: "Corniche : posez une corde (2 PA) pour traverser vers l'avant." };
-      }
-    }
-
-    // Vérification si on aborde une Chute/Corniche déjà orientée par un passage nécessitant une corde
-    if (doesTileDirRequireRope(targTile, oppDir) && !isTileDirRopeSecured(targTile, oppDir)) {
-      if (targTile.kind === 'drop') {
-        return { ok: false, reason: "Chute : ce côté nécessite une corde posée pour être franchi." };
-      }
-      if (targTile.kind === 'ledge') {
-        return { ok: false, reason: "Corniche : ce côté nécessite une corde posée pour être franchi." };
+        return { ok: false, reason: "Corniche : posez une corde (2 PA) pour avancer." };
       }
     }
 
@@ -1392,41 +1388,17 @@
     const currTile = grid[`${exp.x},${exp.y}`];
     if (!currTile) return options;
 
-    // 1. Passages bloqués sur la tuile actuelle (Chute ou Corniche)
     if (currTile.kind === 'drop' || currTile.kind === 'ledge') {
       for (let d = 0; d < 4; d++) {
         if (doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d)) {
           const key = `${currTile.x},${currTile.y}:${d}`;
           if (!seen.has(key)) {
             seen.add(key);
-            const actionText = currTile.kind === 'drop' ? 'remonter la Chute' : 'traverser la Corniche';
+            const actionText = currTile.kind === 'drop' ? 'revenir en arrière' : 'avancer';
             options.push({
               tile: currTile,
               dir: d,
               label: `${currTile.type} actuelle — ${DIRS[d].label} (${actionText})`
-            });
-          }
-        }
-      }
-    }
-
-    // 2. Chutes / Corniches adjacentes reliées dont le côté vers le joueur exige une corde
-    const currExits = getRotatedExits(currTile.exits, currTile.rotation);
-    for (let d = 0; d < 4; d++) {
-      if (currExits[d] !== 1) continue;
-      const nx = exp.x + DIRS[d].dx;
-      const ny = exp.y + DIRS[d].dy;
-      const adjTile = grid[`${nx},${ny}`];
-      const oppDir = DIRS[d].opp;
-      if (adjTile && (adjTile.kind === 'drop' || adjTile.kind === 'ledge')) {
-        if (doesTileDirRequireRope(adjTile, oppDir) && !isTileDirRopeSecured(adjTile, oppDir)) {
-          const key = `${adjTile.x},${adjTile.y}:${oppDir}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            options.push({
-              tile: adjTile,
-              dir: oppDir,
-              label: `${adjTile.type} adjacente (${DIRS[d].label}) — accès côté ${DIRS[oppDir].label}`
             });
           }
         }
@@ -1445,16 +1417,16 @@
     exp.ap -= 2;
     enqueueDiceRolls([{
       title: `Poser une corde — ${exp.name}`,
-      description: `${exp.name} tente d'ancrer une corde sur ${target.tile.type} (${DIRS[target.dir].label}) — 4+ requis.`,
+      description: `${exp.name} tente de poser une corde sur ${target.tile.type} (${DIRS[target.dir].label}) — 4+ requis.`,
       onRolled: (val) => {
         if (val >= 4) {
           if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
           target.tile.ropes[target.dir] = true;
-          setLog(`🪢 ${exp.name} fixe solidement une corde (${val}) sur ${target.tile.type} !`);
+          setLog(`🪢 ${exp.name} pose une corde (${val}) sur ${target.tile.type} (${DIRS[target.dir].label}) !`);
           return 'Réussi (corde posée)';
         } else {
-          setLog(`❌ ${exp.name} échoue à fixer la corde (${val}) — 2 PA dépensés.`);
-          return 'Échec (corde non fixée)';
+          setLog(`❌ ${exp.name} rate son jet (${val}) en posant la corde — 2 PA dépensés.`);
+          return 'Échec (corde non posée)';
         }
       }
     }], () => {
@@ -1475,7 +1447,7 @@
 
     const targets = getEligibleRopeTargets(exp);
     if (targets.length === 0) {
-      setLog("Aucune Chute ni Corniche à équiper d'une corde ici.");
+      setLog("Aucun passage de Chute ou de Corniche nécessitant une corde ici.");
       return;
     }
 
@@ -1488,7 +1460,7 @@
     const listEl = document.getElementById('rope-target-list');
     listEl.innerHTML = '';
     document.getElementById('rope-modal-desc').textContent =
-      `${exp.name} (2 PA) : choisissez où ancrer la corde (jet de dé 4+ requis).`;
+      `${exp.name} (2 PA) : choisissez la direction à sécuriser avec une corde (jet de dé 4+ requis).`;
 
     targets.forEach((t, idx) => {
       const btn = document.createElement('button');
@@ -1676,8 +1648,8 @@
 
     if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
       setLog(fromTile.kind === 'drop'
-        ? "Chute : posez une corde (2 PA) sur le chemin retour avant de remonter par ce côté."
-        : "Corniche : posez une corde (2 PA) pour traverser vers l'avant."
+        ? "Chute : posez une corde (2 PA) pour revenir en arrière."
+        : "Corniche : posez une corde (2 PA) pour avancer."
       );
       return;
     }
@@ -1755,7 +1727,8 @@
       rotation,
       flooded: false,
       rubble: false,
-      entryDir: (tile.kind === 'drop' || tile.kind === 'ledge') ? enteredFromDir : null,
+      lastFromDir: mode === 'explore' ? enteredFromDir : null,
+      lastMoveDir: mode === 'explore' ? dirIndex : null,
       ropes: [false, false, false, false]
     };
     grid[`${nx},${ny}`] = placed;
@@ -1766,7 +1739,7 @@
       exp.x = nx;
       exp.y = ny;
       setLog(`${exp.name} EXPLORE "${placed.type}" et avance dessus (-1 PA).`);
-      applyEnteringTileEffects(exp, placed, enteredFromDir, () => {
+      applyEnteringTileEffects(exp, placed, dirIndex, enteredFromDir, () => {
         advanceIfNoApOrUnconscious();
         render();
       });
@@ -1825,7 +1798,7 @@
       } else {
         setLog(`🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
       }
-      applyEnteringTileEffects(exp, targObj, enteredFromDir, () => {
+      applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
         if (runningState && (!isConscious(exp) || runningState.stepsLeft <= 0)) {
           const total = runningState.stepsUsed;
           runningState = null;
@@ -1859,7 +1832,7 @@
     } else {
       setLog(`${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
     }
-    applyEnteringTileEffects(exp, targObj, enteredFromDir, () => {
+    applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
       advanceIfNoApOrUnconscious();
       render();
     });
