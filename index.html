@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.1.0</title>
+  <title>Last Light Below — v1.1.1</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -516,7 +516,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.1.0</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.1.1</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -540,7 +540,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.1.0).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.1.1).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -607,7 +607,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.1.0</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.1.1</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -637,7 +637,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.1.0';
+  const APP_VERSION = 'v1.1.1';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -1012,7 +1012,7 @@
   }
 
   // Si un joueur se trouve sur la même case qu'une Horreur (ou passe dessus), il perd tous ses PV
-  function checkHorrorContactOnExplorer(exp) {
+  function checkHorrorContactOnExplorer(exp, { deferEndCheck = false } = {}) {
     if (exp.escaped || exp.hp <= 0) return false;
     const hit = horrors.some(h => h.x === exp.x && h.y === exp.y);
     if (hit) {
@@ -1021,7 +1021,7 @@
       runningState = null;
       clearMovementModes();
       setLog(`👹 ${exp.name} croise une Horreur et perd tous ses points de vie (0 PV) !`);
-      checkEndOfGameConditions();
+      if (!deferEndCheck) checkEndOfGameConditions();
       return true;
     }
     return false;
@@ -1035,7 +1035,7 @@
       clearMovementModes();
       const unconsciousCount = explorers.filter(e => e.hp === 0).length;
       setLog(`🏆 Victoire ! Tous les spéléologues ont atteint la Sortie (${unconsciousCount} inconscient(s)).`);
-      return;
+      return true;
     }
 
     const consciousInCave = remainingInCave.filter(e => e.hp > 0);
@@ -1044,7 +1044,9 @@
       runningState = null;
       clearMovementModes();
       setLog("💀 Plus aucun spéléologue conscient dans la caverne. Partie terminée.");
+      return true;
     }
+    return false;
   }
 
   // --- Animation de tirage du Danger en fin de tour ---
@@ -1842,7 +1844,6 @@
     return res;
   }
 
-  // Distance en nombre de cases (étapes sur un chemin viable sans traverser les murs)
   function getViablePathDistance(fromX, fromY, toX, toY) {
     if (fromX === toX && fromY === toY) return 0;
     if (!grid[`${fromX},${fromY}`] || !grid[`${toX},${toY}`]) return Infinity;
@@ -1882,7 +1883,6 @@
     return minDist;
   }
 
-  // À la fin du tour, avant de se déplacer, une Horreur disparaît si elle ne voit aucun joueur à une distance <= 7 cases
   function despawnOutOfSightHorrorsBeforeMove() {
     const beforeCount = horrors.length;
     if (beforeCount === 0) return;
@@ -1919,18 +1919,17 @@
     return best;
   }
 
+  // Avance une Horreur d'une case le long du plus court chemin viable vers sa cible (sans couper la boucle des autres Horreurs)
   function stepSingleHorror(h) {
-    const target = findNearestTargetForHorror(h);
-    if (!target) return;
-
     const onSame = explorers.find(p => !p.escaped && p.hp > 0 && p.x === h.x && p.y === h.y);
     if (onSame) {
       onSame.hp = 0;
       onSame.ap = 0;
       setLog(`👹 Une Horreur frappe ${onSame.name} qui perd tous ses PV !`);
-      checkEndOfGameConditions();
-      return;
     }
+
+    const target = findNearestTargetForHorror(h);
+    if (!target) return;
 
     const queue = [{ x: h.x, y: h.y, firstStep: null }];
     const visited = new Set([`${h.x},${h.y}`]);
@@ -1945,7 +1944,6 @@
           hit.hp = 0;
           hit.ap = 0;
           setLog(`👹 Une Horreur rejoint ${hit.name} qui perd tous ses PV !`);
-          checkEndOfGameConditions();
         }
         return;
       }
@@ -1962,16 +1960,15 @@
 
   function runHorrorPhase() {
     despawnOutOfSightHorrorsBeforeMove();
-    if (gameOver) return;
 
+    // Chaque Horreur restante effectue son déplacement avant d'évaluer la fin de partie
     for (const h of horrors) {
-      if (gameOver) return;
       stepSingleHorror(h);
     }
+
+    checkEndOfGameConditions();
   }
 
-  // Chaque lieu (tuile Horreur) à moins de 7 cases (< 7) d'un spéléologue via un chemin viable fait apparaître une Horreur,
-  // du lieu le plus proche d'un joueur au plus loin, dans la limite de 3 Horreurs.
   function spawnHorrorsFromDangerCard() {
     if (horrors.length >= 3) return;
 
@@ -1999,11 +1996,9 @@
           setLog(`👹 Apparition d'une Horreur : ${p.name} perd tous ses PV !`);
         }
       });
-
-      checkEndOfGameConditions();
-      if (gameOver) break;
     }
 
+    checkEndOfGameConditions();
     if (spawnedCount > 0 && !gameOver) {
       setLog(`👹 ${spawnedCount} Horreur(s) apparue(s) (total : ${horrors.length}/3).`);
     }
