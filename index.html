@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.3</title>
+  <title>Last Light Below — v1.2.4</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -518,7 +518,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.3</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.4</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -542,7 +542,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.3).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.4).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -618,7 +618,7 @@
   <div id="hidden-deck-box">
     <div class="face-down-card">?</div>
     <div>
-      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.3</span></div>
+      <div style="font-size:10px; color:var(--muted);">Pile Caverne · <span style="color:var(--accent); font-family:monospace;">v1.2.4</span></div>
       <div id="footer-status" style="font-weight:700; font-size:12px;">Révélée à la pose</div>
     </div>
   </div>
@@ -631,7 +631,7 @@
     <button id="btn-heal" class="heal" onclick="openHealAction()">Soigner (2 PA)</button>
     <button id="btn-clear" onclick="clearRubbleAction()">Dégager éboulis (2 PA)</button>
     <button id="btn-hide" onclick="useHideAction()">Se cacher (2 PA)</button>
-    <button class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur</button>
+    <button id="btn-end-turn" class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur (Échap)</button>
   </div>
   <div class="controls" id="placement-controls" style="display:none;">
     <button id="btn-rotate-placing" onclick="rotatePlacingTile()">Pivoter 90° (R)</button>
@@ -649,7 +649,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.3';
+  const APP_VERSION = 'v1.2.4';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -957,6 +957,11 @@
 
   function isConscious(exp) {
     return !exp.escaped && exp.hp > 0;
+  }
+
+  // Vrai lorsque le joueur actif a 0 PA et peut encore choisir « Se dépasser (+1 PA) » ou terminer son tour.
+  function isInOverexertWindow(exp) {
+    return Boolean(exp && isConscious(exp) && exp.ap <= 0 && !exp.overexerted && !runningState && !placingState);
   }
 
   function getRotatedExits(exits, rot) {
@@ -1632,7 +1637,10 @@
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 1) {
-      setLog(`${exp.name} n'a plus de PA.`);
+      setLog(isInOverexertWindow(exp)
+        ? `${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur ».`
+        : `${exp.name} n'a plus de PA.`
+      );
       return;
     }
     if (caveDeck.length === 0) {
@@ -1814,7 +1822,9 @@
     }
 
     if (exp.ap < check.apCost) {
-      if (check.isCrawl) {
+      if (isInOverexertWindow(exp)) {
+        setLog(`${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur ».`);
+      } else if (check.isCrawl) {
         setLog(`Ramper dans ce Boyau coûte 2 PA (${exp.ap} PA disponible(s)).`);
       } else if (check.isSwim) {
         setLog(`Nager sur cette case inondée coûte 2 PA (${exp.ap} PA disponible(s)).`);
@@ -2048,11 +2058,21 @@
     completeExplorerTurnAfterOverexert(exp);
   }
 
+  // Si le joueur est inconscient ou n'a plus de PA et s'est déjà dépassé (ou n'a plus d'option de dépassement),
+  // le tour passe ; sinon, s'il a 0 PA et peut encore se dépasser, on lui laisse le choix.
   function advanceIfNoApOrUnconscious() {
     if (gameOver || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp) return;
-    if (!isConscious(exp) || (exp.ap <= 0 && !runningState && !placingState)) {
+    if (!isConscious(exp)) {
+      finishCurrentExplorerTurn();
+      return;
+    }
+    if (exp.ap <= 0 && !runningState && !placingState) {
+      if (!exp.overexerted) {
+        setLog(`⚡ ${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur » (Échap).`);
+        return;
+      }
       finishCurrentExplorerTurn();
     }
   }
@@ -2378,6 +2398,9 @@
     board.innerHTML = '';
 
     const activeExp = getActiveExplorer();
+    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
+    const overexertWindow = canAct && isInOverexertWindow(activeExp);
+
     const runTargets = (!gameOver && runningState && activeExp && isConscious(activeExp))
       ? new Set(getValidAdjacentRunTiles(activeExp).map(t => `${t.x},${t.y}`))
       : new Set();
@@ -2427,7 +2450,7 @@
       board.appendChild(pEl);
     }
 
-    if (!gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp) && activeExp.ap >= 1 && caveDeck.length > 0) {
+    if (canAct && !overexertWindow && activeExp.ap >= 1 && caveDeck.length > 0) {
       const pTile = grid[`${activeExp.x},${activeExp.y}`];
       if (pTile) {
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
@@ -2495,7 +2518,6 @@
       teamBar.appendChild(card);
     });
 
-    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
     document.getElementById('turn-count').textContent = turn;
     document.getElementById('active-name').textContent = activeExp ? activeExp.name : '-';
     document.getElementById('ap-count').textContent = activeExp && isConscious(activeExp) && !gameOver ? `${activeExp.ap}` : '0';
@@ -2519,23 +2541,27 @@
       document.getElementById('footer-status').textContent = 'Nager : sélectionnez une case INONDÉE (2 PA)';
     } else if (crawlingMode) {
       document.getElementById('footer-status').textContent = 'Ramper : sélectionnez un BOYAU (2 PA)';
+    } else if (overexertWindow) {
+      document.getElementById('footer-status').textContent = '0 PA : Se dépasser (+1 PA) ou Fin du tour';
     } else {
       document.getElementById('footer-status').textContent = 'Révélée à la pose';
     }
 
-    const hasRopeTarget = canAct && activeExp.ap >= 2 && getEligibleRopeTargets(activeExp).length > 0;
-    const hasCrawlAdj = canAct && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
-    const hasSwimAdj = canAct && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
-    const hasHealTarget = canAct && activeExp.ap >= 2 && getEligibleHealTargets(activeExp).length > 0;
+    const canStandardAction = canAct && !overexertWindow;
+    const hasRopeTarget = canStandardAction && activeExp.ap >= 2 && getEligibleRopeTargets(activeExp).length > 0;
+    const hasCrawlAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
+    const hasSwimAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
+    const hasHealTarget = canStandardAction && activeExp.ap >= 2 && getEligibleHealTargets(activeExp).length > 0;
 
     document.getElementById('btn-rope').disabled = !hasRopeTarget;
     document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
-    document.getElementById('btn-run').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-run').disabled = !canStandardAction || activeExp.ap < 2;
     document.getElementById('btn-overexert').disabled = !canAct || activeExp.overexerted;
     document.getElementById('btn-heal').disabled = !hasHealTarget;
-    document.getElementById('btn-clear').disabled = !canAct || activeExp.ap < 2;
-    document.getElementById('btn-hide').disabled = !canAct || activeExp.ap < 2;
+    document.getElementById('btn-clear').disabled = !canStandardAction || activeExp.ap < 2;
+    document.getElementById('btn-hide').disabled = !canStandardAction || activeExp.ap < 2;
+    document.getElementById('btn-end-turn').disabled = !canAct;
   }
 
   const viewport = document.getElementById('viewport');
@@ -2626,6 +2652,11 @@
         cancelCrawlMode();
         return;
       }
+      if (!gameOver && !placingState && !runningState) {
+        e.preventDefault();
+        finishCurrentExplorerTurn();
+      }
+      return;
     }
 
     if (e.key.toLowerCase() === 'r' && placingState) {
