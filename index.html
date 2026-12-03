@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.8</title>
+  <title>Last Light Below — v1.2.9</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -97,6 +97,12 @@
       border-color: var(--accent);
       background: #1e242e;
       box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+    }
+    .explorer-card.directed {
+      opacity: 1;
+      border-color: #eab308;
+      background: #252213;
+      box-shadow: 0 0 0 1px rgba(234, 179, 8, 0.45);
     }
     .explorer-card.done { opacity: 0.5; }
     .explorer-card.unconscious { border-color: var(--danger); background: #241417; }
@@ -623,7 +629,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.8</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.9</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -643,7 +649,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.8).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.9).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -782,6 +788,10 @@
     <button id="btn-hide" onclick="useHideAction()">Se cacher (2 PA)</button>
     <button id="btn-end-turn" class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur (Échap)</button>
   </div>
+  <div class="controls" id="directed-controls" style="display:none;">
+    <button id="btn-directed-special" class="special" style="display:none;" onclick="openDirectedAllySpecialAction()">Capacité active (1 PA)</button>
+    <button onclick="cancelDirectedAction()">Annuler l'action dirigée</button>
+  </div>
   <div class="controls" id="placement-controls" style="display:none;">
     <button id="btn-scout-discard" class="special" style="display:none;" onclick="useScoutDiscardTile()">Éclaireur : défausser tuile</button>
     <button id="btn-geologist-swap" class="special" style="display:none;" onclick="useGeologistSwapTile()">Géologue : échanger tuile</button>
@@ -806,7 +816,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.8';
+  const APP_VERSION = 'v1.2.9';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -871,14 +881,13 @@
     { kind: 'horror', title: 'Horreur x2', mult: 2, count: 2 }
   ];
 
-  // Les 8 spéléologues inspirés de Sub Terra
   const ALL_SPELEOLOGISTS = [
     {
       id: 'leader',
       name: 'Chef',
       short: 'CH',
       skillShort: '+1 jets · Diriger (1 PA, 1/tour)',
-      role: 'Jets sur 3+ · Fait agir un allié (1 PA)',
+      role: 'Jets sur 3+ · Fait agir tout allié (1 PA)',
       color: '#eab308',
       hp: 3,
       maxHp: 3
@@ -975,6 +984,9 @@
   let activeIndex = 0;
   let firstExplorerIndex = 0;
 
+  // État quand le Chef dirige un allié pour une action de 1 PA
+  let directedState = null; // { leaderIdx, allyIdx }
+
   let turn = 1;
   let timeExpired = false;
   let gasSurgeActive = false;
@@ -1023,6 +1035,28 @@
     demolishMode = false;
   }
 
+  function getActingExplorer() {
+    if (gameOver || turnQueue.length === 0) return null;
+    if (directedState) return explorers[directedState.allyIdx];
+    return explorers[activeIndex];
+  }
+
+  function getEffectiveAp(exp) {
+    if (!exp) return 0;
+    if (directedState && explorers[directedState.allyIdx] === exp) {
+      return directedState.directedAp;
+    }
+    return exp.ap;
+  }
+
+  function spendEffectiveAp(exp, amount) {
+    if (directedState && explorers[directedState.allyIdx] === exp) {
+      directedState.directedAp = Math.max(0, directedState.directedAp - amount);
+      return;
+    }
+    exp.ap = Math.max(0, exp.ap - amount);
+  }
+
   function getSkillSuccessThreshold(exp) {
     return (exp && exp.id === 'leader') ? 3 : 4;
   }
@@ -1069,7 +1103,6 @@
     return (table[teamSize] || table[4])[difficulty] || 20;
   }
 
-  // --- Écran de configuration ---
   function renderSetupModal() {
     document.querySelectorAll('#setup-diff-grid .diff-option').forEach(el => {
       el.classList.toggle('selected', el.dataset.diff === draftDifficulty);
@@ -1276,6 +1309,7 @@
     turnQueue = buildTurnQueue(firstExplorerIndex);
     queuePos = 0;
     activeIndex = turnQueue.length > 0 ? turnQueue[0] : 0;
+    directedState = null;
 
     turn = 1;
     timeExpired = false;
@@ -1328,7 +1362,7 @@
   }
 
   function isInOverexertWindow(exp) {
-    return Boolean(exp && isConscious(exp) && exp.ap <= 0 && !exp.overexerted && !runningState && !placingState);
+    return Boolean(!directedState && exp && isConscious(exp) && exp.ap <= 0 && !exp.overexerted && !runningState && !placingState);
   }
 
   function getRotatedExits(exits, rot) {
@@ -1463,6 +1497,9 @@
       exp.ap = 0;
       runningState = null;
       clearMovementModes();
+      if (directedState && explorers[directedState.allyIdx] === exp) {
+        directedState = null;
+      }
       setLog(`💫 ${exp.name} tombe inconscient (0 PV) !`);
     } else if (reason) {
       setLog(reason);
@@ -1481,6 +1518,9 @@
         p.ap = 0;
         runningState = null;
         clearMovementModes();
+        if (directedState && explorers[directedState.allyIdx] === p) {
+          directedState = null;
+        }
         killedAny = true;
         setLog(`${messagePrefix} ${p.name} qui perd tous ses PV !`);
       }
@@ -1499,6 +1539,9 @@
       exp.ap = 0;
       runningState = null;
       clearMovementModes();
+      if (directedState && explorers[directedState.allyIdx] === exp) {
+        directedState = null;
+      }
       setLog(`👹 ${exp.name} croise une Horreur et perd tous ses points de vie (0 PV) !`);
       checkEndOfGameConditions();
       return true;
@@ -1511,6 +1554,7 @@
     if (remainingInCave.length === 0) {
       gameOver = true;
       runningState = null;
+      directedState = null;
       clearMovementModes();
       const unconsciousCount = explorers.filter(e => e.hp === 0).length;
       setLog(`🏆 Victoire ! Tous les spéléologues ont atteint la Sortie (${unconsciousCount} inconscient(s)).`);
@@ -1521,6 +1565,7 @@
     if (consciousOrDiving.length === 0) {
       gameOver = true;
       runningState = null;
+      directedState = null;
       clearMovementModes();
       setLog("💀 Plus aucun spéléologue conscient dans la caverne. Partie terminée.");
       return true;
@@ -1528,7 +1573,6 @@
     return false;
   }
 
-  // --- Animation de tirage du Danger ---
   function getDangerMeta(card) {
     const found = DANGER_POOL_LABELS.find(d => d.kind === card.kind && d.mult === card.mult);
     return found ? found.sub : 'Événement de fin de tour';
@@ -1594,7 +1638,6 @@
     });
   }
 
-  // --- Pop-up Lancer le dé ---
   function openDiceModalForRequest(req) {
     currentDiceRequest = req;
     diceRolling = false;
@@ -1690,6 +1733,9 @@
       exp.ap = 0;
       runningState = null;
       clearMovementModes();
+      if (directedState && explorers[directedState.allyIdx] === exp) {
+        directedState = null;
+      }
       setLog(`✨ ${exp.name} atteint la SORTIE !`);
       checkEndOfGameConditions();
       if (afterEffects) afterEffects();
@@ -1787,10 +1833,40 @@
     return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
-  // --- Capacités spéciales actives ---
+  // --- Capacités spéciales & Diriger (Chef) ---
   function closeSpecialModal() {
     specialModalOpen = false;
     document.getElementById('special-modal-backdrop').style.display = 'none';
+  }
+
+  function canAllyDoDirectedOneApAction(ally) {
+    if (!ally || ally.escaped || ally.diving || ally.hp <= 0) return false;
+    const currTile = grid[`${ally.x},${ally.y}`];
+    if (!currTile) return false;
+
+    // 1. Déplacement sur 1 PA
+    for (let d = 0; d < 4; d++) {
+      const nx = ally.x + DIRS[d].dx;
+      const ny = ally.y + DIRS[d].dy;
+      const adj = grid[`${nx},${ny}`];
+      if (adj) {
+        const st = getStepCost(currTile, adj, d, ally);
+        if (st.ok && st.apCost === 1) return true;
+      } else if (caveDeck.length > 0) {
+        // 2. Explorer / Découvrir sur 1 PA
+        const pExits = getRotatedExits(currTile.exits, currTile.rotation);
+        if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
+          return true;
+        }
+      }
+    }
+
+    // 3. Capacité active à 1 PA (ex. Repousser du Garde du corps)
+    if (ally.id === 'bodyguard' && getEligibleGuardRepelTargets(ally).length > 0) {
+      return true;
+    }
+
+    return false;
   }
 
   function getEligibleLeaderTargets(leader) {
@@ -1799,30 +1875,8 @@
       !other.escaped &&
       !other.diving &&
       other.hp > 0 &&
-      hasAnyOneApAction(other)
+      canAllyDoDirectedOneApAction(other)
     );
-  }
-
-  function hasAnyOneApAction(exp) {
-    if (!exp || !isConscious(exp) || exp.ap < 1) return false;
-    const currTile = grid[`${exp.x},${exp.y}`];
-    if (!currTile) return false;
-
-    for (let d = 0; d < 4; d++) {
-      const nx = exp.x + DIRS[d].dx;
-      const ny = exp.y + DIRS[d].dy;
-      const adj = grid[`${nx},${ny}`];
-      if (adj) {
-        const st = getStepCost(currTile, adj, d, exp);
-        if (st.ok && exp.ap >= st.apCost) return true;
-      } else if (caveDeck.length > 0) {
-        const pExits = getRotatedExits(currTile.exits, currTile.rotation);
-        if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
-          return true;
-        }
-      }
-    }
-    return false;
   }
 
   function getEligibleGuardRepelTargets(guard) {
@@ -1861,13 +1915,120 @@
     return hits;
   }
 
+  function beginDirectedActionForAlly(leader, ally, allyIdx) {
+    leader.ap -= 1;
+    leader.leaderDirectUsedThisTurn = true;
+    directedState = {
+      leaderIdx: activeIndex,
+      allyIdx,
+      directedAp: 1
+    };
+    const turnTag = ally.actedThisTurn ? ' (avait déjà joué ce tour)' : '';
+    setLog(`👑 ${leader.name} dirige ${ally.name}${turnTag} : effectuez 1 action (1 PA dirigé — déplacer, explorer/découvrir ou capacité active).`);
+    render();
+  }
+
+  function cancelDirectedAction() {
+    if (!directedState) return;
+    const leader = explorers[directedState.leaderIdx];
+    const ally = explorers[directedState.allyIdx];
+    if (directedState.directedAp === 1 && leader) {
+      leader.ap += 1;
+      leader.leaderDirectUsedThisTurn = false;
+    }
+    directedState = null;
+    placingState = null;
+    pendingSlot = null;
+    clearMovementModes();
+    setLog(`Action dirigée annulée — retour au Chef (${leader ? leader.ap : 0} PA).`);
+    render();
+  }
+
+  function finishDirectedActionAndReturnToLeader() {
+    if (!directedState) return;
+    const leader = explorers[directedState.leaderIdx];
+    const ally = explorers[directedState.allyIdx];
+    directedState = null;
+    clearMovementModes();
+
+    if (gameOver) {
+      render();
+      return;
+    }
+
+    if (leader && isConscious(leader) && leader.ap > 0) {
+      setLog(`👑 Fin de l'action dirigée de ${ally.name} — au tour du Chef (${leader.ap} PA).`);
+      render();
+      return;
+    }
+
+    if (leader && isConscious(leader) && leader.ap <= 0 && !leader.overexerted) {
+      setLog(`👑 Fin de l'action dirigée de ${ally.name} — le Chef n'a plus de PA (Se dépasser ou Fin du tour).`);
+      render();
+      return;
+    }
+
+    finishCurrentExplorerTurn();
+  }
+
+  function openDirectedAllySpecialAction() {
+    if (!directedState || gameOver || placingState || isModalOrAnimationBlocking()) return;
+    const ally = explorers[directedState.allyIdx];
+    if (!ally || directedState.directedAp < 1) return;
+
+    if (ally.id === 'bodyguard') {
+      const hits = getEligibleGuardRepelTargets(ally);
+      if (hits.length === 0) {
+        setLog("Aucune Horreur sur une case adjacente reliée.");
+        return;
+      }
+      specialModalOpen = true;
+      document.getElementById('special-modal-title').textContent = 'Diriger — Repousser (1 PA dirigé)';
+      document.getElementById('special-modal-desc').textContent =
+        'Choisissez l’Horreur adjacente à repousser :';
+      const list = document.getElementById('special-target-list');
+      list.innerHTML = '';
+
+      hits.forEach(item => {
+        const btn = document.createElement('button');
+        btn.className = 'primary';
+        btn.textContent = `Horreur en (${item.horror.x},${item.horror.y}) — ${item.dirLabel}`;
+        btn.onclick = () => {
+          closeSpecialModal();
+          spendEffectiveAp(ally, 1);
+          if (item.pushTargets.length > 0) {
+            const dest = item.pushTargets[0];
+            item.horror.x = dest.x;
+            item.horror.y = dest.y;
+            killExplorersAtPosition(dest.x, dest.y, '👹 L’Horreur repoussée frappe');
+            setLog(`🛡️ ${ally.name} repousse l'Horreur vers (${dest.x},${dest.y}) (action dirigée).`);
+          } else {
+            horrors.splice(item.horrorIdx, 1);
+            setLog(`🛡️ ${ally.name} repousse et chasse l'Horreur (action dirigée).`);
+          }
+          finishDirectedActionAndReturnToLeader();
+          render();
+        };
+        list.appendChild(btn);
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Annuler';
+      cancelBtn.onclick = () => { closeSpecialModal(); render(); };
+      list.appendChild(cancelBtn);
+
+      document.getElementById('special-modal-backdrop').style.display = 'flex';
+      render();
+    }
+  }
+
   function openSpecialAbilityAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
 
-    if (exp.id === 'leader') {
+    if (exp.id === 'leader' && !directedState) {
       if (exp.leaderDirectUsedThisTurn) {
         setLog("Diriger déjà utilisé ce tour.");
         return;
@@ -1884,17 +2045,19 @@
       specialModalOpen = true;
       document.getElementById('special-modal-title').textContent = 'Chef — Diriger (1 PA, 1/tour)';
       document.getElementById('special-modal-desc').textContent =
-        'Choisissez un spéléologue qui effectuera immédiatement un déplacement ou une exploration/découverte (1 PA).';
+        'Choisissez n’importe quel autre spéléologue conscient (ayant déjà joué ou non) pour effectuer 1 action de 1 PA :';
       const list = document.getElementById('special-target-list');
       list.innerHTML = '';
 
       targets.forEach(t => {
+        const allyIdx = explorers.findIndex(e => e.id === t.id);
         const btn = document.createElement('button');
         btn.className = 'primary';
-        btn.textContent = `${t.name} (${t.ap} PA) — Case (${t.x},${t.y})`;
+        const stateTag = t.actedThisTurn ? 'Déjà joué ce tour' : (t.ap > 0 ? `${t.ap} PA` : '0 PA');
+        btn.textContent = `${t.name} (${stateTag}) — Case (${t.x},${t.y})`;
         btn.onclick = () => {
           closeSpecialModal();
-          executeLeaderDirectOnTarget(exp, t);
+          beginDirectedActionForAlly(exp, t, allyIdx);
         };
         list.appendChild(btn);
       });
@@ -1910,7 +2073,8 @@
     }
 
     if (exp.id === 'bodyguard') {
-      if (exp.ap < 1) {
+      const availAp = getEffectiveAp(exp);
+      if (availAp < 1) {
         setLog("Repousser une Horreur coûte 1 PA.");
         return;
       }
@@ -1932,7 +2096,7 @@
         btn.textContent = `Horreur en (${item.horror.x},${item.horror.y}) — ${item.dirLabel}`;
         btn.onclick = () => {
           closeSpecialModal();
-          exp.ap -= 1;
+          spendEffectiveAp(exp, 1);
           if (item.pushTargets.length > 0) {
             const dest = item.pushTargets[0];
             item.horror.x = dest.x;
@@ -1943,8 +2107,13 @@
             horrors.splice(item.horrorIdx, 1);
             setLog(`🛡️ ${exp.name} repousse et chasse l'Horreur hors de portée (-1 PA).`);
           }
-          advanceIfNoApOrUnconscious();
-          render();
+          if (directedState) {
+            finishDirectedActionAndReturnToLeader();
+            render();
+          } else {
+            advanceIfNoApOrUnconscious();
+            render();
+          }
         };
         list.appendChild(btn);
       });
@@ -2001,97 +2170,6 @@
     }
 
     setLog(`${exp.name} : ${exp.role}.`);
-  }
-
-  function executeLeaderDirectOnTarget(leader, ally) {
-    const currTile = grid[`${ally.x},${ally.y}`];
-    const moveOptions = [];
-    const exploreOptions = [];
-
-    for (let d = 0; d < 4; d++) {
-      const nx = ally.x + DIRS[d].dx;
-      const ny = ally.y + DIRS[d].dy;
-      const adj = grid[`${nx},${ny}`];
-      if (adj) {
-        const st = getStepCost(currTile, adj, d, ally);
-        if (st.ok && ally.ap >= st.apCost) {
-          moveOptions.push({ x: nx, y: ny, dir: d, apCost: st.apCost, tile: adj });
-        }
-      } else if (caveDeck.length > 0 && ally.ap >= 1) {
-        const pExits = getRotatedExits(currTile.exits, currTile.rotation);
-        if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
-          exploreOptions.push({ x: nx, y: ny, dir: d });
-        }
-      }
-    }
-
-    specialModalOpen = true;
-    document.getElementById('special-modal-title').textContent = `Diriger ${ally.name}`;
-    document.getElementById('special-modal-desc').textContent = 'Choisissez l’action à exécuter immédiatement pour cet allié :';
-    const list = document.getElementById('special-target-list');
-    list.innerHTML = '';
-
-    moveOptions.forEach(m => {
-      const btn = document.createElement('button');
-      btn.className = 'primary';
-      btn.textContent = `Déplacer ${ally.name} vers ${m.tile.type} (${m.x},${m.y}) [${m.apCost} PA]`;
-      btn.onclick = () => {
-        closeSpecialModal();
-        leader.ap -= 1;
-        leader.leaderDirectUsedThisTurn = true;
-        ally.ap -= m.apCost;
-        ally.x = m.x;
-        ally.y = m.y;
-        setLog(`👑 ${leader.name} dirige ${ally.name} vers ${m.tile.type}.`);
-        applyEnteringTileEffects(ally, m.tile, m.dir, DIRS[m.dir].opp, () => {
-          advanceIfNoApOrUnconscious();
-          render();
-        });
-      };
-      list.appendChild(btn);
-    });
-
-    if (exploreOptions.length > 0) {
-      const exBtn = document.createElement('button');
-      exBtn.textContent = `Explorer avec ${ally.name} (${exploreOptions[0].x},${exploreOptions[0].y}) [1 PA]`;
-      exBtn.onclick = () => {
-        closeSpecialModal();
-        leader.ap -= 1;
-        leader.leaderDirectUsedThisTurn = true;
-        const slot = exploreOptions[0];
-        const drawn = caveDeck.pop();
-        const rot = findInitialValidRotation(drawn.exits, slot.dir);
-        const placed = {
-          ...drawn,
-          x: slot.x,
-          y: slot.y,
-          rotation: rot,
-          flooded: false,
-          rubble: false,
-          lastFromDir: DIRS[slot.dir].opp,
-          lastMoveDir: slot.dir,
-          ropes: [false, false, false, false]
-        };
-        grid[`${slot.x},${slot.y}`] = placed;
-        ally.ap -= 1;
-        ally.x = slot.x;
-        ally.y = slot.y;
-        setLog(`👑 ${leader.name} fait explorer "${placed.type}" à ${ally.name}.`);
-        applyEnteringTileEffects(ally, placed, slot.dir, DIRS[slot.dir].opp, () => {
-          advanceIfNoApOrUnconscious();
-          render();
-        });
-      };
-      list.appendChild(exBtn);
-    }
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.textContent = 'Annuler';
-    cancelBtn.onclick = () => { closeSpecialModal(); render(); };
-    list.appendChild(cancelBtn);
-
-    document.getElementById('special-modal-backdrop').style.display = 'flex';
-    render();
   }
 
   function cancelDiveMode() {
@@ -2151,7 +2229,6 @@
     render();
   }
 
-  // --- Éclaireur et Géologue pendant la pose de tuile ---
   function refreshPlacementSpecialButtons(exp) {
     const scoutBtn = document.getElementById('btn-scout-discard');
     const geoBtn = document.getElementById('btn-geologist-swap');
@@ -2166,7 +2243,7 @@
   }
 
   function useScoutDiscardTile() {
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!placingState || !exp || exp.id !== 'scout' || exp.scoutCharges <= 0 || caveDeck.length === 0) return;
     exp.scoutCharges -= 1;
     placingState.scoutUsedThisPlacement = true;
@@ -2178,7 +2255,7 @@
   }
 
   function useGeologistSwapTile() {
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!placingState || !exp || exp.id !== 'geologist' || !geologistReservedTile || exp.geologistSwapUsedThisTurn) return;
     const currentDrawn = placingState.tile;
     const fromReserve = geologistReservedTile;
@@ -2190,7 +2267,6 @@
     render();
   }
 
-  // --- Poser une corde ---
   function getEligibleRopeTargets(exp) {
     const options = [];
     const seen = new Set();
@@ -2260,9 +2336,9 @@
   }
 
   function openRopeAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     const cost = exp.id === 'climber' ? 1 : 2;
     if (exp.ap < cost) {
@@ -2362,8 +2438,8 @@
   }
 
   function startCrawlMode() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    const exp = getActiveExplorer();
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
       setLog("Ramper coûte 2 PA.");
@@ -2388,8 +2464,8 @@
   }
 
   function startSwimMode() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
-    const exp = getActiveExplorer();
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
       setLog("Nager coûte 2 PA.");
@@ -2414,9 +2490,9 @@
   }
 
   function startRunAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
       setLog("Courir coûte 2 PA.");
@@ -2438,7 +2514,7 @@
 
   function stopRunAction() {
     if (!runningState) return;
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     const used = runningState.stepsUsed;
     runningState = null;
     if (exp) {
@@ -2451,9 +2527,10 @@
   function openActionModalForSlot(nx, ny) {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
-    if (exp.ap < 1) {
+    const availAp = getEffectiveAp(exp);
+    if (availAp < 1) {
       setLog(isInOverexertWindow(exp)
         ? `${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur ».`
         : `${exp.name} n'a plus de PA.`
@@ -2483,8 +2560,9 @@
     }
 
     pendingSlot = { nx, ny, dirIndex };
+    const modeLabel = directedState ? `${availAp} PA dirigé` : `${availAp} PA`;
     document.getElementById('modal-desc').textContent =
-      `${exp.name} (${exp.ap} PA) : souhaitez-vous Explorer (avancer sur la tuile révélée) ou Découvrir (révéler sans avancer) ? Vous pourrez ensuite faire pivoter la tuile.`;
+      `${exp.name} (${modeLabel}) : souhaitez-vous Explorer (avancer sur la tuile révélée) ou Découvrir (révéler sans avancer) ? Vous pourrez ensuite faire pivoter la tuile.`;
     document.getElementById('action-modal-backdrop').style.display = 'flex';
   }
 
@@ -2495,8 +2573,8 @@
 
   function beginTilePlacement(mode) {
     if (!pendingSlot || gameOver) return;
-    const exp = getActiveExplorer();
-    if (!exp || !isConscious(exp) || exp.ap < 1 || caveDeck.length === 0) {
+    const exp = getActingExplorer();
+    if (!exp || !isConscious(exp) || getEffectiveAp(exp) < 1 || caveDeck.length === 0) {
       closeActionModal();
       return;
     }
@@ -2535,7 +2613,7 @@
 
   function confirmPlacingTile() {
     if (!placingState || gameOver) return;
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) {
       placingState = null;
       render();
@@ -2561,27 +2639,33 @@
       ropes: [false, false, false, false]
     };
     grid[`${nx},${ny}`] = placed;
-    exp.ap -= 1;
+    spendEffectiveAp(exp, 1);
     placingState = null;
+
+    const afterDone = () => {
+      if (directedState) {
+        finishDirectedActionAndReturnToLeader();
+        render();
+      } else {
+        advanceIfNoApOrUnconscious();
+        render();
+      }
+    };
 
     if (mode === 'explore') {
       exp.x = nx;
       exp.y = ny;
       setLog(`${exp.name} EXPLORE "${placed.type}" et avance dessus (-1 PA).`);
-      applyEnteringTileEffects(exp, placed, dirIndex, enteredFromDir, () => {
-        advanceIfNoApOrUnconscious();
-        render();
-      });
+      applyEnteringTileEffects(exp, placed, dirIndex, enteredFromDir, afterDone);
     } else {
       setLog(`${exp.name} DÉCOUVRE "${placed.type}" sans avancer (-1 PA).`);
-      advanceIfNoApOrUnconscious();
-      render();
+      afterDone();
     }
   }
 
   function handleTileClick(tx, ty) {
     if (gameOver || placingState || isModalOrAnimationBlocking()) return;
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) {
       setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
       return;
@@ -2629,6 +2713,22 @@
     }
 
     const enteredFromDir = DIRS[dirIndex].opp;
+
+    if (directedState) {
+      if (check.apCost !== 1 || getEffectiveAp(exp) < 1) {
+        setLog("L'action dirigée du Chef permet uniquement une action de 1 PA.");
+        return;
+      }
+      exp.x = tx;
+      exp.y = ty;
+      spendEffectiveAp(exp, 1);
+      setLog(`👑 ${exp.name} se déplace vers ${targObj.type} (action dirigée, 1 PA).`);
+      applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
+        finishDirectedActionAndReturnToLeader();
+        render();
+      });
+      return;
+    }
 
     if (runningState) {
       if (check.isSwim) {
@@ -2715,9 +2815,9 @@
   }
 
   function useOverexert() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.overexerted) {
       setLog(`${exp.name} s'est déjà dépassé ce tour.`);
@@ -2764,9 +2864,9 @@
   }
 
   function openHealAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     const minCost = exp.id === 'medic' ? 1 : 2;
     if (exp.ap < minCost) {
@@ -2818,9 +2918,9 @@
   }
 
   function clearRubbleAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     const cost = exp.id === 'geologist' ? 1 : 2;
     if (exp.ap < cost) {
@@ -2852,9 +2952,9 @@
   }
 
   function useHideAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
-    const exp = getActiveExplorer();
+    const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
       setLog("Se cacher coûte 2 PA.");
@@ -2887,6 +2987,7 @@
   function completeExplorerTurnAfterOverexert(exp) {
     exp.actedThisTurn = true;
     exp.ap = 0;
+    directedState = null;
     clearMovementModes();
 
     if (gameOver) {
@@ -2906,6 +3007,10 @@
 
   function finishCurrentExplorerTurn() {
     if (gameOver || placingState || isModalOrAnimationBlocking()) return;
+    if (directedState) {
+      cancelDirectedAction();
+      return;
+    }
     runningState = null;
     clearMovementModes();
     const exp = getActiveExplorer();
@@ -2939,7 +3044,7 @@
   }
 
   function advanceIfNoApOrUnconscious() {
-    if (gameOver || isModalOrAnimationBlocking()) return;
+    if (gameOver || directedState || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp) return;
     if (exp.diving) {
@@ -3131,6 +3236,7 @@
     }
 
     turn++;
+    directedState = null;
     firstExplorerIndex = (firstExplorerIndex + 1) % explorers.length;
     explorers.forEach(exp => {
       exp.hiddenThisTurn = false;
@@ -3292,27 +3398,29 @@
     board.innerHTML = '';
 
     const activeExp = getActiveExplorer();
-    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !divingMode && !demolishMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
-    const overexertWindow = canAct && isInOverexertWindow(activeExp);
+    const actingExp = getActingExplorer();
+    const effectiveAp = getEffectiveAp(actingExp);
+    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !divingMode && !demolishMode && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp);
+    const overexertWindow = canAct && isInOverexertWindow(actingExp);
 
-    const runTargets = (!gameOver && runningState && activeExp && isConscious(activeExp))
-      ? new Set(getValidAdjacentRunTiles(activeExp).map(t => `${t.x},${t.y}`))
+    const runTargets = (!gameOver && runningState && actingExp && isConscious(actingExp))
+      ? new Set(getValidAdjacentRunTiles(actingExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
-    const swimTargets = (!gameOver && swimmingMode && activeExp && isConscious(activeExp))
-      ? new Set(getValidAdjacentSwimTiles(activeExp).map(t => `${t.x},${t.y}`))
+    const swimTargets = (!gameOver && swimmingMode && actingExp && isConscious(actingExp))
+      ? new Set(getValidAdjacentSwimTiles(actingExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
-    const crawlTargets = (!gameOver && crawlingMode && activeExp && isConscious(activeExp))
-      ? new Set(getValidAdjacentCrawlTiles(activeExp).map(t => `${t.x},${t.y}`))
+    const crawlTargets = (!gameOver && crawlingMode && actingExp && isConscious(actingExp))
+      ? new Set(getValidAdjacentCrawlTiles(actingExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
-    const diveTargets = (!gameOver && divingMode && activeExp && isConscious(activeExp))
-      ? new Set(Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === activeExp.x && t.y === activeExp.y)).map(t => `${t.x},${t.y}`))
+    const diveTargets = (!gameOver && divingMode && actingExp && isConscious(actingExp))
+      ? new Set(Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === actingExp.x && t.y === actingExp.y)).map(t => `${t.x},${t.y}`))
       : new Set();
 
-    const demolishTargets = (!gameOver && demolishMode && activeExp && isConscious(activeExp))
-      ? new Set(getDemolishAdjacentTargets(activeExp).map(t => `${t.x},${t.y}`))
+    const demolishTargets = (!gameOver && demolishMode && actingExp && isConscious(actingExp))
+      ? new Set(getDemolishAdjacentTargets(actingExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
     Object.values(grid).forEach(tile => {
@@ -3355,15 +3463,15 @@
       board.appendChild(pEl);
     }
 
-    if (canAct && !overexertWindow && activeExp.ap >= 1 && caveDeck.length > 0) {
-      const pTile = grid[`${activeExp.x},${activeExp.y}`];
+    if (canAct && !overexertWindow && effectiveAp >= 1 && caveDeck.length > 0) {
+      const pTile = grid[`${actingExp.x},${actingExp.y}`];
       if (pTile) {
         const pExits = getRotatedExits(pTile.exits, pTile.rotation);
         for (let d = 0; d < 4; d++) {
           if (pExits[d] === 1) {
             if (doesTileDirRequireRope(pTile, d) && !isTileDirRopeSecured(pTile, d)) continue;
-            const nx = activeExp.x + DIRS[d].dx;
-            const ny = activeExp.y + DIRS[d].dy;
+            const nx = actingExp.x + DIRS[d].dx;
+            const ny = actingExp.y + DIRS[d].dy;
             if (!grid[`${nx},${ny}`]) {
               const slot = document.createElement('div');
               slot.className = 'slot';
@@ -3381,8 +3489,9 @@
     explorers.forEach((p, idx) => {
       if (p.escaped || p.diving) return;
       const off = getPawnOffset(idx);
+      const isHighlighted = !gameOver && (directedState ? idx === directedState.allyIdx : idx === activeIndex);
       const pawn = document.createElement('div');
-      pawn.className = `pawn ${idx === activeIndex && !gameOver ? 'active' : ''} ${p.hp === 0 ? 'unconscious' : ''}`;
+      pawn.className = `pawn ${isHighlighted ? 'active' : ''} ${p.hp === 0 ? 'unconscious' : ''}`;
       pawn.style.background = p.color;
       pawn.style.left = `${p.x * TILE_SIZE + off.ox}px`;
       pawn.style.top = `${p.y * TILE_SIZE + off.oy}px`;
@@ -3403,20 +3512,21 @@
     const teamBar = document.getElementById('team-bar');
     teamBar.innerHTML = '';
     explorers.forEach((p, idx) => {
-      const isCurrent = idx === activeIndex && !gameOver;
+      const isCurrent = idx === activeIndex && !gameOver && !directedState;
+      const isDirected = Boolean(directedState && idx === directedState.allyIdx && !gameOver);
       const statusText = p.escaped
         ? 'SORTI'
-        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`)));
+        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (isDirected ? 'DIRIGÉ (1 PA)' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`))));
 
       const card = document.createElement('div');
-      card.className = `explorer-card ${isCurrent ? 'active' : ''} ${p.actedThisTurn ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''} ${p.diving ? 'diving' : ''}`;
+      card.className = `explorer-card ${isCurrent ? 'active' : ''} ${isDirected ? 'directed' : ''} ${p.actedThisTurn && !isDirected ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''} ${p.diving ? 'diving' : ''}`;
       card.innerHTML = `
         <div class="explorer-top">
           <span><i class="dot" style="background:${p.color}"></i>${p.name}${idx === firstExplorerIndex ? ' ★' : ''}</span>
           <span class="hp-val ${p.hp <= 1 ? 'low' : ''}">${p.hp}/${p.maxHp} PV</span>
         </div>
         <div class="explorer-meta">
-          <span>${p.hiddenThisTurn ? 'Caché' : (isCurrent ? 'À jouer' : 'En attente')}</span>
+          <span>${p.hiddenThisTurn ? 'Caché' : (isDirected ? 'Action dirigée' : (isCurrent ? 'À jouer' : 'En attente'))}</span>
           <span>${statusText}</span>
         </div>
         <div class="explorer-skill" title="${p.role}">${p.skillShort}</div>
@@ -3425,14 +3535,17 @@
     });
 
     document.getElementById('turn-count').textContent = turn;
-    document.getElementById('active-name').textContent = activeExp ? activeExp.name : '-';
-    document.getElementById('ap-count').textContent = activeExp && isConscious(activeExp) && !gameOver ? `${activeExp.ap}` : '0';
+    document.getElementById('active-name').textContent = directedState
+      ? `${actingExp.name} (dirigé)`
+      : (activeExp ? activeExp.name : '-');
+    document.getElementById('ap-count').textContent = actingExp && isConscious(actingExp) && !gameOver ? `${effectiveAp}` : '0';
     document.getElementById('deck-count').textContent = caveDeck.length;
     document.getElementById('horror-count').textContent = horrors.length;
     document.getElementById('danger-count').textContent = dangerDeck.length;
 
     const inSpecialMode = swimmingMode || crawlingMode || divingMode || demolishMode;
-    document.getElementById('normal-controls').style.display = (!placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
+    document.getElementById('directed-controls').style.display = (directedState && !placingState && !inSpecialMode) ? 'flex' : 'none';
+    document.getElementById('normal-controls').style.display = (!directedState && !placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
     document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
     document.getElementById('swim-controls').style.display = swimmingMode ? 'flex' : 'none';
@@ -3440,40 +3553,50 @@
     document.getElementById('dive-controls').style.display = divingMode ? 'flex' : 'none';
     document.getElementById('demolish-controls').style.display = demolishMode ? 'flex' : 'none';
 
-    refreshPlacementSpecialButtons(activeExp);
+    refreshPlacementSpecialButtons(actingExp);
+
+    if (directedState && !placingState) {
+      const dirSpecBtn = document.getElementById('btn-directed-special');
+      if (actingExp && actingExp.id === 'bodyguard' && directedState.directedAp >= 1 && getEligibleGuardRepelTargets(actingExp).length > 0) {
+        dirSpecBtn.style.display = 'inline-block';
+        dirSpecBtn.textContent = 'Repousser (1 PA dirigé)';
+      } else {
+        dirSpecBtn.style.display = 'none';
+      }
+    }
 
     if (placingState) {
       const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
       document.getElementById('btn-confirm-placing').disabled = !valid;
     }
 
-    const canStandardAction = canAct && !overexertWindow;
-    const ropeCost = (activeExp && activeExp.id === 'climber') ? 1 : 2;
-    const healMinCost = (activeExp && activeExp.id === 'medic') ? 1 : 2;
-    const clearCost = (activeExp && activeExp.id === 'geologist') ? 1 : 2;
+    const canStandardAction = canAct && !overexertWindow && !directedState;
+    const ropeCost = (actingExp && actingExp.id === 'climber') ? 1 : 2;
+    const healMinCost = (actingExp && actingExp.id === 'medic') ? 1 : 2;
+    const clearCost = (actingExp && actingExp.id === 'geologist') ? 1 : 2;
 
-    const hasRopeTarget = canStandardAction && activeExp.ap >= ropeCost && getEligibleRopeTargets(activeExp).length > 0;
-    const hasCrawlAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
-    const hasSwimAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
-    const hasHealTarget = canStandardAction && activeExp.ap >= healMinCost && getEligibleHealTargets(activeExp).length > 0;
+    const hasRopeTarget = canStandardAction && actingExp.ap >= ropeCost && getEligibleRopeTargets(actingExp).length > 0;
+    const hasCrawlAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentCrawlTiles(actingExp).length > 0;
+    const hasSwimAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentSwimTiles(actingExp).length > 0;
+    const hasHealTarget = canStandardAction && actingExp.ap >= healMinCost && getEligibleHealTargets(actingExp).length > 0;
 
     let canUseSpecialBtn = false;
     let specialLabel = 'Capacité spéciale';
-    if (canStandardAction && activeExp) {
-      if (activeExp.id === 'leader') {
+    if (canStandardAction && actingExp) {
+      if (actingExp.id === 'leader') {
         specialLabel = 'Diriger allié (1 PA)';
-        canUseSpecialBtn = !activeExp.leaderDirectUsedThisTurn && activeExp.ap >= 1 && getEligibleLeaderTargets(activeExp).length > 0;
-      } else if (activeExp.id === 'bodyguard') {
+        canUseSpecialBtn = !actingExp.leaderDirectUsedThisTurn && actingExp.ap >= 1 && getEligibleLeaderTargets(actingExp).length > 0;
+      } else if (actingExp.id === 'bodyguard') {
         specialLabel = 'Repousser (1 PA)';
-        canUseSpecialBtn = activeExp.ap >= 1 && getEligibleGuardRepelTargets(activeExp).length > 0;
-      } else if (activeExp.id === 'diver') {
+        canUseSpecialBtn = actingExp.ap >= 1 && getEligibleGuardRepelTargets(actingExp).length > 0;
+      } else if (actingExp.id === 'diver') {
         specialLabel = 'Plonger (2 PA)';
-        const currT = grid[`${activeExp.x},${activeExp.y}`];
-        const hasOtherF = Object.values(grid).some(t => t.kind === 'floodable' && !(t.x === activeExp.x && t.y === activeExp.y));
-        canUseSpecialBtn = activeExp.ap >= 2 && currT && currT.kind === 'floodable' && hasOtherF;
-      } else if (activeExp.id === 'engineer') {
-        specialLabel = `Démolir (${activeExp.engineerCharges}/3 · 2 PA)`;
-        canUseSpecialBtn = activeExp.ap >= 2 && activeExp.engineerCharges > 0 && getDemolishAdjacentTargets(activeExp).length > 0;
+        const currT = grid[`${actingExp.x},${actingExp.y}`];
+        const hasOtherF = Object.values(grid).some(t => t.kind === 'floodable' && !(t.x === actingExp.x && t.y === actingExp.y));
+        canUseSpecialBtn = actingExp.ap >= 2 && currT && currT.kind === 'floodable' && hasOtherF;
+      } else if (actingExp.id === 'engineer') {
+        specialLabel = `Démolir (${actingExp.engineerCharges}/3 · 2 PA)`;
+        canUseSpecialBtn = actingExp.ap >= 2 && actingExp.engineerCharges > 0 && getDemolishAdjacentTargets(actingExp).length > 0;
       } else {
         specialLabel = 'Capacité passive';
         canUseSpecialBtn = false;
@@ -3489,19 +3612,19 @@
     btnRope.disabled = !hasRopeTarget;
 
     const btnHeal = document.getElementById('btn-heal');
-    btnHeal.textContent = activeExp && activeExp.id === 'medic' ? 'Soigner / Bander (1-2 PA)' : 'Soigner (2 PA)';
+    btnHeal.textContent = actingExp && actingExp.id === 'medic' ? 'Soigner / Bander (1-2 PA)' : 'Soigner (2 PA)';
     btnHeal.disabled = !hasHealTarget;
 
     const btnClear = document.getElementById('btn-clear');
     btnClear.textContent = `Dégager éboulis (${clearCost} PA)`;
-    btnClear.disabled = !canStandardAction || activeExp.ap < clearCost;
+    btnClear.disabled = !canStandardAction || actingExp.ap < clearCost;
 
     document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
-    document.getElementById('btn-run').disabled = !canStandardAction || activeExp.ap < 2;
-    document.getElementById('btn-overexert').disabled = !canAct || activeExp.overexerted;
-    document.getElementById('btn-hide').disabled = !canStandardAction || activeExp.ap < 2;
-    document.getElementById('btn-end-turn').disabled = !canAct;
+    document.getElementById('btn-run').disabled = !canStandardAction || actingExp.ap < 2;
+    document.getElementById('btn-overexert').disabled = !canAct || overexertWindow || Boolean(directedState) || actingExp.overexerted;
+    document.getElementById('btn-hide').disabled = !canStandardAction || actingExp.ap < 2;
+    document.getElementById('btn-end-turn').disabled = !canAct || Boolean(directedState);
   }
 
   const viewport = document.getElementById('viewport');
@@ -3512,7 +3635,7 @@
   }
 
   function centerCamera() {
-    const exp = getActiveExplorer() || explorers[0];
+    const exp = getActingExplorer() || getActiveExplorer() || explorers[0];
     if (!exp) return;
     cam.x = -exp.x * TILE_SIZE * cam.scale;
     cam.y = -exp.y * TILE_SIZE * cam.scale;
@@ -3603,7 +3726,8 @@
       if (crawlingMode) { cancelCrawlMode(); return; }
       if (divingMode) { cancelDiveMode(); return; }
       if (demolishMode) { cancelDemolishMode(); return; }
-      if (!gameOver && !placingState && !runningState) {
+      if (directedState && !placingState) { cancelDirectedAction(); return; }
+      if (!gameOver && !placingState && !runningState && !directedState) {
         e.preventDefault();
         finishCurrentExplorerTurn();
       }
