@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.7</title>
+  <title>Last Light Below — v1.2.8</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -88,8 +88,8 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 6px 10px;
-      min-width: 158px;
-      opacity: 0.72;
+      min-width: 175px;
+      opacity: 0.75;
       transition: border-color 0.15s, background 0.15s, opacity 0.15s;
     }
     .explorer-card.active {
@@ -98,9 +98,10 @@
       background: #1e242e;
       box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
     }
-    .explorer-card.done { opacity: 0.48; }
+    .explorer-card.done { opacity: 0.5; }
     .explorer-card.unconscious { border-color: var(--danger); background: #241417; }
     .explorer-card.escaped { border-color: var(--ok); background: #102218; }
+    .explorer-card.diving { border-style: dashed; border-color: #38bdf8; }
 
     .explorer-top {
       display: flex;
@@ -123,6 +124,14 @@
       display: flex;
       justify-content: space-between;
       gap: 6px;
+    }
+    .explorer-skill {
+      font-size: 10px;
+      color: #cbd5e1;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .hp-val { color: var(--ok); font-weight: 700; }
     .hp-val.low { color: var(--danger); }
@@ -166,6 +175,14 @@
       border: 2px solid #c084fc;
       box-shadow: 0 0 12px rgba(192, 132, 252, 0.7);
     }
+    .tile.dive-target {
+      border: 2px solid #22d3ee;
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.7);
+    }
+    .tile.demolish-target {
+      border: 2px solid #fb923c;
+      box-shadow: 0 0 12px rgba(251, 146, 60, 0.75);
+    }
     .tile.placing-preview {
       border: 2px solid var(--accent);
       box-shadow: 0 0 16px rgba(245, 158, 11, 0.65);
@@ -191,10 +208,13 @@
       display: flex;
       gap: 2px;
       pointer-events: none;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      max-width: 68px;
     }
     .marker-tag {
-      font-size: 9px;
-      padding: 1px 4px;
+      font-size: 8px;
+      padding: 1px 3px;
       border-radius: 3px;
       font-weight: 800;
       color: #fff;
@@ -319,24 +339,23 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 18px;
-      max-width: 380px;
+      max-width: 420px;
       width: 100%;
       box-shadow: 0 16px 38px rgba(0, 0, 0, 0.7);
       text-align: center;
+      max-height: 90dvh;
+      overflow-y: auto;
     }
     .modal-card.setup-card {
-      max-width: 520px;
+      max-width: 560px;
       text-align: left;
       max-height: 92dvh;
-      overflow-y: auto;
     }
     .modal-card h3 { font-size: 15px; margin-bottom: 6px; color: var(--accent); }
     .modal-card p { font-size: 12px; color: var(--muted); margin-bottom: 14px; line-height: 1.45; }
     .modal-actions { display: flex; flex-direction: column; gap: 8px; }
 
-    .setup-section {
-      margin-bottom: 14px;
-    }
+    .setup-section { margin-bottom: 14px; }
     .setup-label {
       display: flex;
       justify-content: space-between;
@@ -346,11 +365,7 @@
       color: var(--text);
       margin-bottom: 8px;
     }
-    .setup-hint {
-      font-size: 11px;
-      color: var(--muted);
-      font-weight: 500;
-    }
+    .setup-hint { font-size: 11px; color: var(--muted); font-weight: 500; }
     .diff-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -368,17 +383,8 @@
       border-color: var(--accent);
       background: rgba(245, 158, 11, 0.14);
     }
-    .diff-option strong {
-      display: block;
-      font-size: 12px;
-      color: #fff;
-      margin-bottom: 2px;
-    }
-    .diff-option small {
-      display: block;
-      font-size: 10px;
-      color: var(--muted);
-    }
+    .diff-option strong { display: block; font-size: 12px; color: #fff; margin-bottom: 2px; }
+    .diff-option small { display: block; font-size: 10px; color: var(--muted); }
 
     .roster-grid {
       display: grid;
@@ -391,7 +397,7 @@
       border-radius: 8px;
       padding: 8px 10px;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 8px;
       cursor: pointer;
@@ -407,7 +413,7 @@
     }
     .roster-pick-left {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       min-width: 0;
     }
@@ -415,13 +421,12 @@
       font-size: 12px;
       font-weight: 700;
       color: #fff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .roster-pick-sub {
       font-size: 10px;
       color: var(--muted);
+      line-height: 1.3;
+      margin-top: 2px;
     }
     .roster-check {
       font-size: 11px;
@@ -570,11 +575,13 @@
     button.rope:hover { background: #b45309; }
     button.heal { background: #166534; border-color: #22c55e; color: #fff; }
     button.warn { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
+    button.special { background: #312e81; border-color: #818cf8; color: #eef2ff; }
+    button.special:hover { background: #3730a3; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
 
     #log {
       position: fixed;
-      top: 98px;
+      top: 108px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(9, 11, 15, 0.92);
@@ -592,7 +599,7 @@
 
     #danger-banner {
       position: fixed;
-      top: 128px;
+      top: 138px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(127, 29, 29, 0.92);
@@ -616,7 +623,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.7</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.8</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -636,14 +643,14 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.7).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.8).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
   <div id="board"></div>
 </div>
 
-<!-- Pop-up : Configuration de la partie (Difficulté + 4 à 6 spéléologues) -->
+<!-- Pop-up : Configuration de la partie -->
 <div id="setup-modal-backdrop" class="modal-backdrop">
   <div class="modal-card setup-card">
     <h3>Nouvelle expédition — Configuration</h3>
@@ -692,6 +699,7 @@
   <div class="modal-card">
     <h3>Action sur côté libre</h3>
     <p id="modal-desc">La tuile est encore face cachée. Quelle action souhaitez-vous effectuer ?</p>
+    <div id="placement-extra-actions" class="modal-actions" style="margin-bottom:8px;"></div>
     <div class="modal-actions">
       <button class="primary" onclick="beginTilePlacement('explore')">Explorer (1 PA) — Révéler, orienter et avancer</button>
       <button onclick="beginTilePlacement('discover')">Découvrir (1 PA) — Révéler et orienter sans avancer</button>
@@ -700,10 +708,10 @@
   </div>
 </div>
 
-<!-- Pop-up : Choix de cible pour Soigner -->
+<!-- Pop-up : Choix de cible pour Soigner / Bander -->
 <div id="heal-modal-backdrop" class="modal-backdrop">
   <div class="modal-card">
-    <h3>Soigner (2 PA) — Choisir une cible</h3>
+    <h3 id="heal-modal-title">Soigner — Choisir une cible</h3>
     <p id="heal-modal-desc">Quel spéléologue doit regagner 1 point de vie ?</p>
     <div id="heal-target-list" class="modal-actions"></div>
   </div>
@@ -712,9 +720,18 @@
 <!-- Pop-up : Choix de passage pour Poser une corde -->
 <div id="rope-modal-backdrop" class="modal-backdrop">
   <div class="modal-card">
-    <h3>Poser une corde (2 PA)</h3>
-    <p id="rope-modal-desc">Choisissez le passage à sécuriser avec une corde (jet de dé 4+ requis).</p>
+    <h3 id="rope-modal-title">Poser une corde</h3>
+    <p id="rope-modal-desc">Choisissez le passage à sécuriser avec une corde.</p>
     <div id="rope-target-list" class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- Pop-up : Capacité spéciale générique (Diriger, Repousser, etc.) -->
+<div id="special-modal-backdrop" class="modal-backdrop">
+  <div class="modal-card">
+    <h3 id="special-modal-title">Capacité spéciale</h3>
+    <p id="special-modal-desc"></p>
+    <div id="special-target-list" class="modal-actions"></div>
   </div>
 </div>
 
@@ -754,6 +771,7 @@
 
 <footer>
   <div class="controls" id="normal-controls">
+    <button id="btn-special" class="special" onclick="openSpecialAbilityAction()">Capacité spéciale</button>
     <button id="btn-rope" class="rope" onclick="openRopeAction()">Poser corde (2 PA)</button>
     <button id="btn-crawl" class="crawl" onclick="startCrawlMode()">Ramper (2 PA)</button>
     <button id="btn-swim" class="swim" onclick="startSwimMode()">Nager (2 PA)</button>
@@ -765,6 +783,8 @@
     <button id="btn-end-turn" class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur (Échap)</button>
   </div>
   <div class="controls" id="placement-controls" style="display:none;">
+    <button id="btn-scout-discard" class="special" style="display:none;" onclick="useScoutDiscardTile()">Éclaireur : défausser tuile</button>
+    <button id="btn-geologist-swap" class="special" style="display:none;" onclick="useGeologistSwapTile()">Géologue : échanger tuile</button>
     <button id="btn-rotate-placing" onclick="rotatePlacingTile()">Pivoter 90° (R)</button>
     <button class="primary" id="btn-confirm-placing" onclick="confirmPlacingTile()">Valider la pose (Entrée)</button>
   </div>
@@ -777,10 +797,16 @@
   <div class="controls" id="crawl-controls" style="display:none;">
     <button onclick="cancelCrawlMode()">Annuler Ramper</button>
   </div>
+  <div class="controls" id="dive-controls" style="display:none;">
+    <button onclick="cancelDiveMode()">Annuler Plonger</button>
+  </div>
+  <div class="controls" id="demolish-controls" style="display:none;">
+    <button onclick="cancelDemolishMode()">Annuler Démolir</button>
+  </div>
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.7';
+  const APP_VERSION = 'v1.2.8';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -845,29 +871,101 @@
     { kind: 'horror', title: 'Horreur x2', mult: 2, count: 2 }
   ];
 
-  // Les 8 spéléologues du jeu
+  // Les 8 spéléologues inspirés de Sub Terra
   const ALL_SPELEOLOGISTS = [
-    { id: 'scout', name: 'Éclaireur', short: 'É', role: 'Exploration & repérage', color: '#3b82f6', hp: 3, maxHp: 3 },
-    { id: 'medic', name: 'Médecin', short: 'M', role: 'Soins & réanimation', color: '#10b981', hp: 3, maxHp: 3 },
-    { id: 'breaker', name: 'Géologue', short: 'G', role: 'Analyse & éboulis', color: '#f97316', hp: 3, maxHp: 3 },
-    { id: 'guard', name: 'Garde du corps', short: 'C', role: 'Protection sur case', color: '#a855f7', hp: 3, maxHp: 3 },
-    { id: 'photographer', name: 'Photographe', short: 'P', role: 'Documentation souterraine', color: '#eab308', hp: 3, maxHp: 3 },
-    { id: 'spelunker', name: 'Spéléologue', short: 'S', role: 'Progression en milieu étroit', color: '#06b6d4', hp: 3, maxHp: 3 },
-    { id: 'rescuer', name: 'Sauveteur', short: 'R', role: 'Extraction & cordes', color: '#ec4899', hp: 3, maxHp: 3 },
-    { id: 'electrician', name: 'Électricien', short: 'L', role: 'Éclairage & équipements', color: '#84cc16', hp: 3, maxHp: 3 }
+    {
+      id: 'leader',
+      name: 'Chef',
+      short: 'CH',
+      skillShort: '+1 jets · Diriger (1 PA, 1/tour)',
+      role: 'Jets sur 3+ · Fait agir un allié (1 PA)',
+      color: '#eab308',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'scout',
+      name: 'Éclaireur',
+      short: 'ÉC',
+      skillShort: 'Furtif · Défausse tuile (3/partie)',
+      role: 'Invisible aux Horreurs · Défausse tuile (3/partie)',
+      color: '#3b82f6',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'medic',
+      name: 'Médecin',
+      short: 'MÉ',
+      skillShort: 'Déplace 2 cases · Bander (1 PA)',
+      role: 'Déplacement 2 cases · Soigne allié pour 1 PA',
+      color: '#10b981',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'geologist',
+      name: 'Géologue',
+      short: 'GÉ',
+      skillShort: 'Réserve tuile · Creuser (1 PA)',
+      role: 'Échange tuile réserve · Creuse éboulis (1 PA)',
+      color: '#f97316',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'climber',
+      name: 'Grimpeur',
+      short: 'GR',
+      skillShort: 'Boyau normal · Corde auto (1 PA)',
+      role: 'Entre en Boyau (1 PA) · Corde sans dé (1 PA)',
+      color: '#06b6d4',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'diver',
+      name: 'Plongeur',
+      short: 'PL',
+      skillShort: 'Amphibie · Plonger (2 PA)',
+      role: 'Immunisé eau · Plonge entre cases Inondables',
+      color: '#2563eb',
+      hp: 3,
+      maxHp: 3
+    },
+    {
+      id: 'bodyguard',
+      name: 'Garde du corps',
+      short: 'GA',
+      skillShort: '5 PV & bouclier · Repousser (1 PA)',
+      role: '5 PV · Encaisse pour alliés · Repousse Horreur (1 PA)',
+      color: '#a855f7',
+      hp: 5,
+      maxHp: 5
+    },
+    {
+      id: 'engineer',
+      name: 'Ingénieur',
+      short: 'IN',
+      skillShort: '-1 PV éboulis · Démolir (2 PA, 3/partie)',
+      role: '1 PV sur éboulis · Ouvre passage (3/partie)',
+      color: '#ec4899',
+      hp: 3,
+      maxHp: 3
+    }
   ];
 
   let currentDifficulty = 'normal';
-  let selectedRosterIds = ['scout', 'medic', 'breaker', 'guard'];
+  let selectedRosterIds = ['leader', 'scout', 'medic', 'bodyguard'];
 
-  // État temporaire de la modale de configuration
   let setupModalOpen = false;
   let setupHasStartedOnce = false;
   let draftDifficulty = 'normal';
-  let draftSelectedIds = ['scout', 'medic', 'breaker', 'guard'];
+  let draftSelectedIds = ['leader', 'scout', 'medic', 'bodyguard'];
 
   let caveDeck = [];
   let dangerDeck = [];
+  let geologistReservedTile = null;
   let grid = {};
   let explorers = [];
   let horrors = [];
@@ -886,16 +984,17 @@
   let runningState = null;
   let swimmingMode = false;
   let crawlingMode = false;
+  let divingMode = false;
+  let demolishMode = false;
   let healModalOpen = false;
   let ropeModalOpen = false;
+  let specialModalOpen = false;
 
-  // Animation de tirage du Danger
   let dangerSpinning = false;
   let drawnDangerCard = null;
   let dangerReadyToApply = false;
   let dangerSpinTimer = null;
 
-  // Gestion du pop-up de lancer de dé
   let diceQueue = [];
   let currentDiceRequest = null;
   let diceRolling = false;
@@ -906,12 +1005,26 @@
   let isDragging = false, startDrag = { x: 0, y: 0 };
 
   function isModalOrAnimationBlocking() {
-    return Boolean(setupModalOpen || currentDiceRequest || dangerSpinning || dangerReadyToApply || healModalOpen || ropeModalOpen);
+    return Boolean(
+      setupModalOpen ||
+      currentDiceRequest ||
+      dangerSpinning ||
+      dangerReadyToApply ||
+      healModalOpen ||
+      ropeModalOpen ||
+      specialModalOpen
+    );
   }
 
   function clearMovementModes() {
     swimmingMode = false;
     crawlingMode = false;
+    divingMode = false;
+    demolishMode = false;
+  }
+
+  function getSkillSuccessThreshold(exp) {
+    return (exp && exp.id === 'leader') ? 3 : 4;
   }
 
   function computeDieFace() {
@@ -956,7 +1069,7 @@
     return (table[teamSize] || table[4])[difficulty] || 20;
   }
 
-  // --- Écran de configuration (Difficulté + 4 à 6 spéléologues parmi 8) ---
+  // --- Écran de configuration ---
   function renderSetupModal() {
     document.querySelectorAll('#setup-diff-grid .diff-option').forEach(el => {
       el.classList.toggle('selected', el.dataset.diff === draftDifficulty);
@@ -974,10 +1087,10 @@
       item.className = `roster-pick ${isSelected ? 'selected' : ''} ${isMaxReached ? 'disabled-pick' : ''}`;
       item.innerHTML = `
         <div class="roster-pick-left">
-          <i class="dot" style="background:${sp.color}; margin-right:0; flex-shrink:0;"></i>
+          <i class="dot" style="background:${sp.color}; margin-right:0; margin-top:3px; flex-shrink:0;"></i>
           <div style="min-width:0;">
-            <div class="roster-pick-name">${sp.name}</div>
-            <div class="roster-pick-sub">${sp.role} · ${sp.maxHp} PV</div>
+            <div class="roster-pick-name">${sp.name} (${sp.maxHp} PV)</div>
+            <div class="roster-pick-sub">${sp.role}</div>
           </div>
         </div>
         <span class="roster-check">${isSelected ? '✓' : '+'}</span>
@@ -1105,6 +1218,9 @@
     shuffle(bottom5);
     caveDeck = [...bottom5, ...top58];
 
+    const hasGeologist = chosenRoster.some(sp => sp.id === 'geologist');
+    geologistReservedTile = (hasGeologist && caveDeck.length > 0) ? caveDeck.pop() : null;
+
     const dPool = [];
     BASE_DANGER_CARDS.forEach(c => {
       for (let i = 0; i < c.count; i++) dPool.push({ kind: c.kind, title: c.title, mult: c.mult });
@@ -1147,6 +1263,11 @@
       hiddenThisTurn: false,
       actedThisTurn: false,
       escaped: false,
+      diving: false,
+      scoutCharges: 3,
+      geologistSwapUsedThisTurn: false,
+      leaderDirectUsedThisTurn: false,
+      engineerCharges: 3,
       offsetIndex: idx
     }));
 
@@ -1165,8 +1286,11 @@
     runningState = null;
     swimmingMode = false;
     crawlingMode = false;
+    divingMode = false;
+    demolishMode = false;
     healModalOpen = false;
     ropeModalOpen = false;
+    specialModalOpen = false;
     dangerSpinning = false;
     drawnDangerCard = null;
     dangerReadyToApply = false;
@@ -1179,6 +1303,7 @@
     closeActionModal();
     closeHealModal();
     closeRopeModal();
+    closeSpecialModal();
     document.getElementById('danger-modal-backdrop').style.display = 'none';
     document.getElementById('dice-modal-backdrop').style.display = 'none';
     document.getElementById('time-out-badge').style.display = 'none';
@@ -1188,7 +1313,8 @@
     updateBoardTransform();
     hideDangerBanner();
 
-    setLog(`Tour 1 (${DIFFICULTY_LABELS[diff]}, ${explorers.length} spéléo) — Au tour de ${explorers[activeIndex].name} (2 PA).`);
+    const reserveNote = geologistReservedTile ? ` · Réserve Géologue : ${geologistReservedTile.type}` : '';
+    setLog(`Tour 1 (${DIFFICULTY_LABELS[diff]}, ${explorers.length} spéléo)${reserveNote} — Au tour de ${explorers[activeIndex].name} (2 PA).`);
     render();
   }
 
@@ -1198,7 +1324,7 @@
   }
 
   function isConscious(exp) {
-    return !exp.escaped && exp.hp > 0;
+    return !exp.escaped && !exp.diving && exp.hp > 0;
   }
 
   function isInOverexertWindow(exp) {
@@ -1217,10 +1343,6 @@
     return Boolean(tile && tile.ropes && tile.ropes[dir]);
   }
 
-  // Indique si la sortie `dir` d'une tuile Chute ou Corniche nécessite une corde pour être franchie :
-  // - Chute (`drop`) : revenir en arrière (direction d'arrivée `lastFromDir`) exige une corde.
-  // - Corniche (`ledge`) : avancer (poursuivre dans la direction d'avancée `lastMoveDir`) exige une corde ;
-  //   revenir en arrière ne demande pas de reposer une corde.
   function doesTileDirRequireRope(tile, dir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return false;
     const exits = getRotatedExits(tile.exits, tile.rotation);
@@ -1295,31 +1417,48 @@
     document.getElementById('danger-banner').style.display = 'none';
   }
 
-  function hasBodyguardProtection(exp) {
-    return explorers.some(other =>
-      other.id === 'guard' &&
-      isConscious(other) &&
+  function findBodyguardOnSameTile(exp) {
+    return explorers.find(other =>
+      other.id === 'bodyguard' &&
+      !other.escaped &&
+      !other.diving &&
+      other.hp > 0 &&
       other.id !== exp.id &&
       other.x === exp.x &&
       other.y === exp.y
-    );
+    ) || null;
   }
 
   function damageExplorer(exp, amount, reason, sourceType = 'generic') {
-    if (exp.escaped || exp.hp <= 0) return;
+    if (exp.escaped || exp.diving || exp.hp <= 0) return;
 
     const tile = grid[`${exp.x},${exp.y}`];
     if (tile && tile.kind === 'exit') return;
 
-    if (
-      (sourceType === 'flood' || sourceType === 'gas' || sourceType === 'rubble' || sourceType === 'tremor') &&
-      hasBodyguardProtection(exp)
-    ) {
-      setLog(`${exp.name} est protégé par le Garde du corps !`);
+    if (sourceType === 'flood' && exp.id === 'diver') {
       return;
     }
 
-    exp.hp = Math.max(0, exp.hp - amount);
+    let finalAmount = amount;
+    if (sourceType === 'rubble' && exp.id === 'engineer') {
+      finalAmount = Math.min(finalAmount, 1);
+    }
+
+    const guard = findBodyguardOnSameTile(exp);
+    if (guard && (sourceType === 'flood' || sourceType === 'gas' || sourceType === 'rubble' || sourceType === 'tremor')) {
+      const absorbed = Math.min(guard.hp, finalAmount);
+      guard.hp = Math.max(0, guard.hp - absorbed);
+      if (guard.hp === 0) {
+        guard.ap = 0;
+        setLog(`🛡️ ${guard.name} encaisse pour ${exp.name} et tombe inconscient (0 PV) !`);
+      } else {
+        setLog(`🛡️ ${guard.name} encaisse ${absorbed} dégât(s) à la place de ${exp.name}.`);
+      }
+      checkEndOfGameConditions();
+      return;
+    }
+
+    exp.hp = Math.max(0, exp.hp - finalAmount);
     if (exp.hp === 0) {
       exp.ap = 0;
       runningState = null;
@@ -1335,7 +1474,7 @@
   function killExplorersAtPosition(x, y, messagePrefix = '👹 Une Horreur frappe') {
     let killedAny = false;
     explorers.forEach(p => {
-      if (!p.escaped && p.hp > 0 && p.x === x && p.y === y) {
+      if (!p.escaped && !p.diving && p.hp > 0 && p.id !== 'scout' && p.x === x && p.y === y) {
         const tile = grid[`${p.x},${p.y}`];
         if (tile && tile.kind === 'exit') return;
         p.hp = 0;
@@ -1352,8 +1491,8 @@
     return killedAny;
   }
 
-  function checkHorrorContactOnExplorer(exp, { deferEndCheck = false } = {}) {
-    if (exp.escaped || exp.hp <= 0) return false;
+  function checkHorrorContactOnExplorer(exp) {
+    if (exp.escaped || exp.diving || exp.hp <= 0 || exp.id === 'scout') return false;
     const hit = horrors.some(h => h.x === exp.x && h.y === exp.y);
     if (hit) {
       exp.hp = 0;
@@ -1361,7 +1500,7 @@
       runningState = null;
       clearMovementModes();
       setLog(`👹 ${exp.name} croise une Horreur et perd tous ses points de vie (0 PV) !`);
-      if (!deferEndCheck) checkEndOfGameConditions();
+      checkEndOfGameConditions();
       return true;
     }
     return false;
@@ -1378,8 +1517,8 @@
       return true;
     }
 
-    const consciousInCave = remainingInCave.filter(e => e.hp > 0);
-    if (consciousInCave.length === 0) {
+    const consciousOrDiving = remainingInCave.filter(e => e.hp > 0 || e.diving);
+    if (consciousOrDiving.length === 0) {
       gameOver = true;
       runningState = null;
       clearMovementModes();
@@ -1389,7 +1528,7 @@
     return false;
   }
 
-  // --- Animation de tirage du Danger en fin de tour ---
+  // --- Animation de tirage du Danger ---
   function getDangerMeta(card) {
     const found = DANGER_POOL_LABELS.find(d => d.kind === card.kind && d.mult === card.mult);
     return found ? found.sub : 'Événement de fin de tour';
@@ -1455,7 +1594,7 @@
     });
   }
 
-  // --- Système de pop-up Lancer le dé ---
+  // --- Pop-up Lancer le dé ---
   function openDiceModalForRequest(req) {
     currentDiceRequest = req;
     diceRolling = false;
@@ -1508,8 +1647,12 @@
         cube.classList.remove('rolling');
         cube.textContent = String(finalVal);
 
-        const outcomeMsg = currentDiceRequest.onRolled(finalVal);
-        resultEl.textContent = `Résultat : ${finalVal} — ${outcomeMsg}`;
+        const bonus = currentDiceRequest.bonus || 0;
+        const effectiveVal = finalVal + bonus;
+        const outcomeMsg = currentDiceRequest.onRolled(effectiveVal, finalVal);
+        resultEl.textContent = bonus > 0
+          ? `Dé : ${finalVal} (+${bonus} Chef = ${effectiveVal}) — ${outcomeMsg}`
+          : `Résultat : ${finalVal} — ${outcomeMsg}`;
         document.getElementById('btn-roll-die').style.display = 'none';
         document.getElementById('btn-continue-die').style.display = 'block';
       }
@@ -1532,8 +1675,6 @@
     }
   }
 
-  // Enregistre le sens initial de la Chute ou Corniche uniquement lors de sa première définition/traversée,
-  // afin que quitter la tuile puis y revenir ne réécrive pas son orientation.
   function registerTileTraversal(tile, moveDir, enteredFromDir) {
     if (!tile || (tile.kind !== 'drop' && tile.kind !== 'ledge')) return;
     if (tile.lastFromDir !== null && tile.lastFromDir !== undefined) return;
@@ -1565,9 +1706,12 @@
     }
 
     if (tile.kind === 'rough' && isConscious(exp)) {
+      const threshold = getSkillSuccessThreshold(exp);
+      const bonus = exp.id === 'leader' ? 1 : 0;
       enqueueDiceRolls([{
         title: `Terrain accidenté — ${exp.name}`,
-        description: `${exp.name} entre sur un Terrain accidenté (4+ requis pour éviter 1 dégât).`,
+        description: `${exp.name} entre sur un Terrain accidenté (${threshold}+ requis pour éviter 1 dégât).`,
+        bonus,
         onRolled: (val) => {
           if (val >= 4) {
             setLog(`Terrain accidenté : jet réussi (${val}) pour ${exp.name}.`);
@@ -1596,7 +1740,7 @@
     return 0;
   }
 
-  function getStepCost(fromTile, targTile, dirIndex) {
+  function getStepCost(fromTile, targTile, dirIndex, exp = null) {
     if (!fromTile || !targTile || dirIndex === -1) {
       return { ok: false, reason: "Déplacement uniquement vers une tuile adjacente." };
     }
@@ -1616,21 +1760,437 @@
 
     if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
       if (fromTile.kind === 'drop') {
-        return { ok: false, reason: "Chute : posez une corde (2 PA) pour revenir en arrière." };
+        return { ok: false, reason: "Chute : posez une corde pour revenir en arrière." };
       }
       if (fromTile.kind === 'ledge') {
-        return { ok: false, reason: "Corniche : posez une corde (2 PA) pour avancer." };
+        return { ok: false, reason: "Corniche : posez une corde pour avancer." };
       }
     }
 
+    const isClimber = Boolean(exp && exp.id === 'climber');
+    const isDiver = Boolean(exp && exp.id === 'diver');
+
     if (targTile.kind === 'tight') {
+      if (isClimber) {
+        return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
+      }
       return { ok: true, apCost: 2, isSwim: false, isCrawl: true };
     }
-    const apCost = targTile.flooded ? 2 : 1;
-    return { ok: true, apCost, isSwim: Boolean(targTile.flooded), isCrawl: false };
+
+    if (targTile.flooded) {
+      if (isDiver) {
+        return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
+      }
+      return { ok: true, apCost: 2, isSwim: true, isCrawl: false };
+    }
+
+    return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
-  // --- Action Poser une corde (2 PA + jet de dé 4+) ---
+  // --- Capacités spéciales actives ---
+  function closeSpecialModal() {
+    specialModalOpen = false;
+    document.getElementById('special-modal-backdrop').style.display = 'none';
+  }
+
+  function getEligibleLeaderTargets(leader) {
+    return explorers.filter((other, idx) =>
+      idx !== activeIndex &&
+      !other.escaped &&
+      !other.diving &&
+      other.hp > 0 &&
+      hasAnyOneApAction(other)
+    );
+  }
+
+  function hasAnyOneApAction(exp) {
+    if (!exp || !isConscious(exp) || exp.ap < 1) return false;
+    const currTile = grid[`${exp.x},${exp.y}`];
+    if (!currTile) return false;
+
+    for (let d = 0; d < 4; d++) {
+      const nx = exp.x + DIRS[d].dx;
+      const ny = exp.y + DIRS[d].dy;
+      const adj = grid[`${nx},${ny}`];
+      if (adj) {
+        const st = getStepCost(currTile, adj, d, exp);
+        if (st.ok && exp.ap >= st.apCost) return true;
+      } else if (caveDeck.length > 0) {
+        const pExits = getRotatedExits(currTile.exits, currTile.rotation);
+        if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function getEligibleGuardRepelTargets(guard) {
+    const currTile = grid[`${guard.x},${guard.y}`];
+    if (!currTile) return [];
+    const currExits = getRotatedExits(currTile.exits, currTile.rotation);
+    const hits = [];
+
+    horrors.forEach((h, hIdx) => {
+      for (let d = 0; d < 4; d++) {
+        if (currExits[d] !== 1) continue;
+        const nx = guard.x + DIRS[d].dx;
+        const ny = guard.y + DIRS[d].dy;
+        if (h.x === nx && h.y === ny) {
+          const nTile = grid[`${nx},${ny}`];
+          const nExits = nTile ? getRotatedExits(nTile.exits, nTile.rotation) : [0, 0, 0, 0];
+          const pushTargets = [];
+          for (let pd = 0; pd < 4; pd++) {
+            if (nExits[pd] === 1) {
+              const px = nx + DIRS[pd].dx;
+              const py = ny + DIRS[pd].dy;
+              if (grid[`${px},${py}`]) {
+                pushTargets.push({ x: px, y: py, label: `Case (${px},${py}) — ${DIRS[pd].label}` });
+              }
+            }
+          }
+          hits.push({
+            horrorIdx: hIdx,
+            horror: h,
+            dirLabel: DIRS[d].label,
+            pushTargets
+          });
+        }
+      }
+    });
+    return hits;
+  }
+
+  function openSpecialAbilityAction() {
+    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    clearMovementModes();
+    const exp = getActiveExplorer();
+    if (!exp || !isConscious(exp)) return;
+
+    if (exp.id === 'leader') {
+      if (exp.leaderDirectUsedThisTurn) {
+        setLog("Diriger déjà utilisé ce tour.");
+        return;
+      }
+      if (exp.ap < 1) {
+        setLog("Diriger coûte 1 PA.");
+        return;
+      }
+      const targets = getEligibleLeaderTargets(exp);
+      if (targets.length === 0) {
+        setLog("Aucun autre spéléologue conscient disponible pour recevoir une action de 1 PA.");
+        return;
+      }
+      specialModalOpen = true;
+      document.getElementById('special-modal-title').textContent = 'Chef — Diriger (1 PA, 1/tour)';
+      document.getElementById('special-modal-desc').textContent =
+        'Choisissez un spéléologue qui effectuera immédiatement un déplacement ou une exploration/découverte (1 PA).';
+      const list = document.getElementById('special-target-list');
+      list.innerHTML = '';
+
+      targets.forEach(t => {
+        const btn = document.createElement('button');
+        btn.className = 'primary';
+        btn.textContent = `${t.name} (${t.ap} PA) — Case (${t.x},${t.y})`;
+        btn.onclick = () => {
+          closeSpecialModal();
+          executeLeaderDirectOnTarget(exp, t);
+        };
+        list.appendChild(btn);
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Annuler';
+      cancelBtn.onclick = () => { closeSpecialModal(); render(); };
+      list.appendChild(cancelBtn);
+
+      document.getElementById('special-modal-backdrop').style.display = 'flex';
+      render();
+      return;
+    }
+
+    if (exp.id === 'bodyguard') {
+      if (exp.ap < 1) {
+        setLog("Repousser une Horreur coûte 1 PA.");
+        return;
+      }
+      const hits = getEligibleGuardRepelTargets(exp);
+      if (hits.length === 0) {
+        setLog("Aucune Horreur sur une case adjacente reliée.");
+        return;
+      }
+      specialModalOpen = true;
+      document.getElementById('special-modal-title').textContent = 'Garde du corps — Repousser (1 PA)';
+      document.getElementById('special-modal-desc').textContent =
+        'Choisissez l’Horreur adjacente à repousser (ou retirer si aucune sortie libre).';
+      const list = document.getElementById('special-target-list');
+      list.innerHTML = '';
+
+      hits.forEach(item => {
+        const btn = document.createElement('button');
+        btn.className = 'primary';
+        btn.textContent = `Horreur en (${item.horror.x},${item.horror.y}) — ${item.dirLabel}`;
+        btn.onclick = () => {
+          closeSpecialModal();
+          exp.ap -= 1;
+          if (item.pushTargets.length > 0) {
+            const dest = item.pushTargets[0];
+            item.horror.x = dest.x;
+            item.horror.y = dest.y;
+            killExplorersAtPosition(dest.x, dest.y, '👹 L’Horreur repoussée frappe');
+            setLog(`🛡️ ${exp.name} repousse l'Horreur vers (${dest.x},${dest.y}) (-1 PA).`);
+          } else {
+            horrors.splice(item.horrorIdx, 1);
+            setLog(`🛡️ ${exp.name} repousse et chasse l'Horreur hors de portée (-1 PA).`);
+          }
+          advanceIfNoApOrUnconscious();
+          render();
+        };
+        list.appendChild(btn);
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.textContent = 'Annuler';
+      cancelBtn.onclick = () => { closeSpecialModal(); render(); };
+      list.appendChild(cancelBtn);
+
+      document.getElementById('special-modal-backdrop').style.display = 'flex';
+      render();
+      return;
+    }
+
+    if (exp.id === 'diver') {
+      if (exp.ap < 2) {
+        setLog("Plonger coûte 2 PA.");
+        return;
+      }
+      const currTile = grid[`${exp.x},${exp.y}`];
+      if (!currTile || currTile.kind !== 'floodable') {
+        setLog("Vous devez être sur une tuile Inondable pour plonger.");
+        return;
+      }
+      const otherFloodables = Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === exp.x && t.y === exp.y));
+      if (otherFloodables.length === 0) {
+        setLog("Aucune autre tuile Inondable révélée pour réapparaître.");
+        return;
+      }
+      divingMode = true;
+      setLog(`🤿 ${exp.name} : cliquez sur une autre tuile INONDABLE pour plonger (-2 PA, réapparition au prochain tour).`);
+      render();
+      return;
+    }
+
+    if (exp.id === 'engineer') {
+      if (exp.engineerCharges <= 0) {
+        setLog("Démolir : plus aucune charge disponible (3/partie).");
+        return;
+      }
+      if (exp.ap < 2) {
+        setLog("Démolir coûte 2 PA.");
+        return;
+      }
+      const targets = getDemolishAdjacentTargets(exp);
+      if (targets.length === 0) {
+        setLog("Aucune paroi adjacente éligible pour Démolir.");
+        return;
+      }
+      demolishMode = true;
+      setLog(`🧨 ${exp.name} : cliquez sur une case adjacente marquée en orange pour ouvrir un passage (-2 PA).`);
+      render();
+      return;
+    }
+
+    setLog(`${exp.name} : ${exp.role}.`);
+  }
+
+  function executeLeaderDirectOnTarget(leader, ally) {
+    const currTile = grid[`${ally.x},${ally.y}`];
+    const moveOptions = [];
+    const exploreOptions = [];
+
+    for (let d = 0; d < 4; d++) {
+      const nx = ally.x + DIRS[d].dx;
+      const ny = ally.y + DIRS[d].dy;
+      const adj = grid[`${nx},${ny}`];
+      if (adj) {
+        const st = getStepCost(currTile, adj, d, ally);
+        if (st.ok && ally.ap >= st.apCost) {
+          moveOptions.push({ x: nx, y: ny, dir: d, apCost: st.apCost, tile: adj });
+        }
+      } else if (caveDeck.length > 0 && ally.ap >= 1) {
+        const pExits = getRotatedExits(currTile.exits, currTile.rotation);
+        if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
+          exploreOptions.push({ x: nx, y: ny, dir: d });
+        }
+      }
+    }
+
+    specialModalOpen = true;
+    document.getElementById('special-modal-title').textContent = `Diriger ${ally.name}`;
+    document.getElementById('special-modal-desc').textContent = 'Choisissez l’action à exécuter immédiatement pour cet allié :';
+    const list = document.getElementById('special-target-list');
+    list.innerHTML = '';
+
+    moveOptions.forEach(m => {
+      const btn = document.createElement('button');
+      btn.className = 'primary';
+      btn.textContent = `Déplacer ${ally.name} vers ${m.tile.type} (${m.x},${m.y}) [${m.apCost} PA]`;
+      btn.onclick = () => {
+        closeSpecialModal();
+        leader.ap -= 1;
+        leader.leaderDirectUsedThisTurn = true;
+        ally.ap -= m.apCost;
+        ally.x = m.x;
+        ally.y = m.y;
+        setLog(`👑 ${leader.name} dirige ${ally.name} vers ${m.tile.type}.`);
+        applyEnteringTileEffects(ally, m.tile, m.dir, DIRS[m.dir].opp, () => {
+          advanceIfNoApOrUnconscious();
+          render();
+        });
+      };
+      list.appendChild(btn);
+    });
+
+    if (exploreOptions.length > 0) {
+      const exBtn = document.createElement('button');
+      exBtn.textContent = `Explorer avec ${ally.name} (${exploreOptions[0].x},${exploreOptions[0].y}) [1 PA]`;
+      exBtn.onclick = () => {
+        closeSpecialModal();
+        leader.ap -= 1;
+        leader.leaderDirectUsedThisTurn = true;
+        const slot = exploreOptions[0];
+        const drawn = caveDeck.pop();
+        const rot = findInitialValidRotation(drawn.exits, slot.dir);
+        const placed = {
+          ...drawn,
+          x: slot.x,
+          y: slot.y,
+          rotation: rot,
+          flooded: false,
+          rubble: false,
+          lastFromDir: DIRS[slot.dir].opp,
+          lastMoveDir: slot.dir,
+          ropes: [false, false, false, false]
+        };
+        grid[`${slot.x},${slot.y}`] = placed;
+        ally.ap -= 1;
+        ally.x = slot.x;
+        ally.y = slot.y;
+        setLog(`👑 ${leader.name} fait explorer "${placed.type}" à ${ally.name}.`);
+        applyEnteringTileEffects(ally, placed, slot.dir, DIRS[slot.dir].opp, () => {
+          advanceIfNoApOrUnconscious();
+          render();
+        });
+      };
+      list.appendChild(exBtn);
+    }
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Annuler';
+    cancelBtn.onclick = () => { closeSpecialModal(); render(); };
+    list.appendChild(cancelBtn);
+
+    document.getElementById('special-modal-backdrop').style.display = 'flex';
+    render();
+  }
+
+  function cancelDiveMode() {
+    if (!divingMode) return;
+    divingMode = false;
+    setLog("Action Plonger annulée.");
+    render();
+  }
+
+  function getDemolishAdjacentTargets(exp) {
+    const currTile = grid[`${exp.x},${exp.y}`];
+    if (!currTile) return [];
+    const currExits = getRotatedExits(currTile.exits, currTile.rotation);
+    const res = [];
+    for (let d = 0; d < 4; d++) {
+      if (currExits[d] === 0) {
+        const nx = exp.x + DIRS[d].dx;
+        const ny = exp.y + DIRS[d].dy;
+        const nTile = grid[`${nx},${ny}`];
+        if (nTile) {
+          res.push({ x: nx, y: ny, dir: d, tile: nTile });
+        }
+      }
+    }
+    return res;
+  }
+
+  function cancelDemolishMode() {
+    if (!demolishMode) return;
+    demolishMode = false;
+    setLog("Action Démolir annulée.");
+    render();
+  }
+
+  function executeDemolishOnTile(exp, target) {
+    const currTile = grid[`${exp.x},${exp.y}`];
+    const localDirCurr = (target.dir - currTile.rotation + 4) % 4;
+    const oppDir = DIRS[target.dir].opp;
+    const localDirTarg = (oppDir - target.tile.rotation + 4) % 4;
+
+    currTile.exits[localDirCurr] = 1;
+    target.tile.exits[localDirTarg] = 1;
+    target.tile.rubble = true;
+
+    exp.ap -= 2;
+    exp.engineerCharges -= 1;
+    demolishMode = false;
+
+    explorers.forEach(p => {
+      if (!p.escaped && p.hp > 0 && p.x === target.x && p.y === target.y) {
+        damageExplorer(p, 1, null, 'rubble');
+      }
+    });
+
+    setLog(`🧨 ${exp.name} démolit la paroi vers ${target.tile.type} (reste ${exp.engineerCharges} charge(s)) !`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
+  // --- Éclaireur et Géologue pendant la pose de tuile ---
+  function refreshPlacementSpecialButtons(exp) {
+    const scoutBtn = document.getElementById('btn-scout-discard');
+    const geoBtn = document.getElementById('btn-geologist-swap');
+
+    const showScout = Boolean(placingState && exp && exp.id === 'scout' && exp.scoutCharges > 0 && caveDeck.length > 0 && !placingState.scoutUsedThisPlacement);
+    scoutBtn.style.display = showScout ? 'inline-block' : 'none';
+    if (showScout) scoutBtn.textContent = `Éclaireur : défausser (${exp.scoutCharges}/3)`;
+
+    const showGeo = Boolean(placingState && exp && exp.id === 'geologist' && geologistReservedTile && !exp.geologistSwapUsedThisTurn);
+    geoBtn.style.display = showGeo ? 'inline-block' : 'none';
+    if (showGeo) geoBtn.textContent = `Géologue : échanger (${geologistReservedTile.type})`;
+  }
+
+  function useScoutDiscardTile() {
+    const exp = getActiveExplorer();
+    if (!placingState || !exp || exp.id !== 'scout' || exp.scoutCharges <= 0 || caveDeck.length === 0) return;
+    exp.scoutCharges -= 1;
+    placingState.scoutUsedThisPlacement = true;
+    const nextTile = caveDeck.pop();
+    placingState.tile = nextTile;
+    placingState.rotation = findInitialValidRotation(nextTile.exits, placingState.dirIndex);
+    setLog(`🔦 ${exp.name} défausse la tuile et pioche "${nextTile.type}" (${exp.scoutCharges} restant).`);
+    render();
+  }
+
+  function useGeologistSwapTile() {
+    const exp = getActiveExplorer();
+    if (!placingState || !exp || exp.id !== 'geologist' || !geologistReservedTile || exp.geologistSwapUsedThisTurn) return;
+    const currentDrawn = placingState.tile;
+    const fromReserve = geologistReservedTile;
+    geologistReservedTile = currentDrawn;
+    exp.geologistSwapUsedThisTurn = true;
+    placingState.tile = fromReserve;
+    placingState.rotation = findInitialValidRotation(fromReserve.exits, placingState.dirIndex);
+    setLog(`🪨 ${exp.name} échange "${currentDrawn.type}" avec sa réserve "${fromReserve.type}".`);
+    render();
+  }
+
+  // --- Poser une corde ---
   function getEligibleRopeTargets(exp) {
     const options = [];
     const seen = new Set();
@@ -1663,10 +2223,25 @@
   }
 
   function executePlaceRopeOnTarget(exp, target) {
-    exp.ap -= 2;
+    const isClimber = exp.id === 'climber';
+    const cost = isClimber ? 1 : 2;
+    exp.ap -= cost;
+
+    if (isClimber) {
+      if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
+      target.tile.ropes[target.dir] = true;
+      setLog(`🧗 ${exp.name} installe une corde sans jet de dé sur ${target.tile.type} (${DIRS[target.dir].label}) (-1 PA) !`);
+      advanceIfNoApOrUnconscious();
+      render();
+      return;
+    }
+
+    const threshold = getSkillSuccessThreshold(exp);
+    const bonus = exp.id === 'leader' ? 1 : 0;
     enqueueDiceRolls([{
       title: `Poser une corde — ${exp.name}`,
-      description: `${exp.name} tente de poser une corde sur ${target.tile.type} (${DIRS[target.dir].label}) — 4+ requis.`,
+      description: `${exp.name} tente de poser une corde sur ${target.tile.type} (${DIRS[target.dir].label}) — ${threshold}+ requis.`,
+      bonus,
       onRolled: (val) => {
         if (val >= 4) {
           if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
@@ -1674,7 +2249,7 @@
           setLog(`🪢 ${exp.name} pose une corde (${val}) sur ${target.tile.type} (${DIRS[target.dir].label}) !`);
           return 'Réussi (corde posée)';
         } else {
-          setLog(`❌ ${exp.name} rate son jet (${val}) en posant la corde — 2 PA dépensés.`);
+          setLog(`❌ ${exp.name} rate son jet (${val}) en posant la corde — ${cost} PA dépensés.`);
           return 'Échec (corde non posée)';
         }
       }
@@ -1689,8 +2264,9 @@
     clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
-    if (exp.ap < 2) {
-      setLog("Poser une corde coûte 2 PA.");
+    const cost = exp.id === 'climber' ? 1 : 2;
+    if (exp.ap < cost) {
+      setLog(`Poser une corde coûte ${cost} PA.`);
       return;
     }
 
@@ -1709,7 +2285,7 @@
     const listEl = document.getElementById('rope-target-list');
     listEl.innerHTML = '';
     document.getElementById('rope-modal-desc').textContent =
-      `${exp.name} (2 PA) : choisissez la direction à sécuriser avec une corde (jet de dé 4+ requis).`;
+      `${exp.name} (${cost} PA) : choisissez la direction à sécuriser avec une corde.`;
 
     targets.forEach((t, idx) => {
       const btn = document.createElement('button');
@@ -1743,7 +2319,7 @@
       const ny = exp.y + DIRS[d].dy;
       const nTile = grid[`${nx},${ny}`];
       if (!nTile) continue;
-      const check = getStepCost(currTile, nTile, d);
+      const check = getStepCost(currTile, nTile, d, exp);
       if (!check.ok) continue;
       if ((check.isSwim || check.isCrawl) && exp.ap < 2) continue;
       res.push({ x: nx, y: ny, tile: nTile, isSwim: check.isSwim, isCrawl: check.isCrawl });
@@ -1760,7 +2336,7 @@
       const ny = exp.y + DIRS[d].dy;
       const nTile = grid[`${nx},${ny}`];
       if (!nTile || !nTile.flooded || nTile.kind === 'tight') continue;
-      const check = getStepCost(currTile, nTile, d);
+      const check = getStepCost(currTile, nTile, d, exp);
       if (check.ok) {
         res.push({ x: nx, y: ny, tile: nTile });
       }
@@ -1777,7 +2353,7 @@
       const ny = exp.y + DIRS[d].dy;
       const nTile = grid[`${nx},${ny}`];
       if (!nTile || nTile.kind !== 'tight') continue;
-      const check = getStepCost(currTile, nTile, d);
+      const check = getStepCost(currTile, nTile, d, exp);
       if (check.ok) {
         res.push({ x: nx, y: ny, tile: nTile });
       }
@@ -1798,7 +2374,7 @@
       setLog("Aucun Boyau adjacent relié et franchissable pour ramper.");
       return;
     }
-    swimmingMode = false;
+    clearMovementModes();
     crawlingMode = true;
     setLog(`🪱 ${exp.name} : cliquez sur un BOYAU adjacent relié pour ramper (-2 PA).`);
     render();
@@ -1824,7 +2400,7 @@
       setLog("Aucune case inondée adjacente reliée pour nager.");
       return;
     }
-    crawlingMode = false;
+    clearMovementModes();
     swimmingMode = true;
     setLog(`🏊 ${exp.name} : cliquez sur une case INONDÉE adjacente reliée pour nager (-2 PA).`);
     render();
@@ -1900,8 +2476,8 @@
 
     if (doesTileDirRequireRope(fromTile, dirIndex) && !isTileDirRopeSecured(fromTile, dirIndex)) {
       setLog(fromTile.kind === 'drop'
-        ? "Chute : posez une corde (2 PA) pour revenir en arrière."
-        : "Corniche : posez une corde (2 PA) pour avancer."
+        ? "Chute : posez une corde pour revenir en arrière."
+        : "Corniche : posez une corde pour avancer."
       );
       return;
     }
@@ -1937,7 +2513,8 @@
       ny,
       dirIndex,
       mode,
-      rotation: initialRot
+      rotation: initialRot,
+      scoutUsedThisPlacement: false
     };
 
     const actionLabel = mode === 'explore' ? 'EXPLORER' : 'DÉCOUVRIR';
@@ -2009,6 +2586,34 @@
       setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
       return;
     }
+
+    if (divingMode) {
+      const targetTile = grid[`${tx},${ty}`];
+      if (!targetTile || targetTile.kind !== 'floodable' || (tx === exp.x && ty === exp.y)) {
+        setLog("Choisissez une autre tuile INONDABLE révélée.");
+        return;
+      }
+      exp.ap -= 2;
+      exp.diving = true;
+      exp.x = tx;
+      exp.y = ty;
+      divingMode = false;
+      setLog(`🤿 ${exp.name} plonge depuis la zone inondable (-2 PA) et réapparaîtra au prochain tour.`);
+      finishCurrentExplorerTurn();
+      return;
+    }
+
+    if (demolishMode) {
+      const targets = getDemolishAdjacentTargets(exp);
+      const chosen = targets.find(t => t.x === tx && t.y === ty);
+      if (!chosen) {
+        setLog("Cliquez sur une case adjacente non reliée (bord orange).");
+        return;
+      }
+      executeDemolishOnTile(exp, chosen);
+      return;
+    }
+
     if (tx === exp.x && ty === exp.y) return;
 
     const dx = tx - exp.x;
@@ -2016,7 +2621,7 @@
     const dirIndex = DIRS.findIndex(d => d.dx === dx && d.dy === dy);
     const currObj = grid[`${exp.x},${exp.y}`];
     const targObj = grid[`${tx},${ty}`];
-    const check = getStepCost(currObj, targObj, dirIndex);
+    const check = getStepCost(currObj, targObj, dirIndex, exp);
 
     if (!check.ok) {
       setLog(check.reason);
@@ -2079,17 +2684,34 @@
     exp.x = tx;
     exp.y = ty;
     exp.ap -= check.apCost;
+
+    const afterFirstStep = () => {
+      if (exp.id === 'medic' && isConscious(exp) && exp.ap >= 1) {
+        const secondTile = grid[`${exp.x},${exp.y}`];
+        const canStepAgain = secondTile && [0, 1, 2, 3].some(d2 => {
+          const n2 = grid[`${exp.x + DIRS[d2].dx},${exp.y + DIRS[d2].dy}`];
+          return n2 && getStepCost(secondTile, n2, d2, exp).ok && exp.ap >= getStepCost(secondTile, n2, d2, exp).apCost;
+        });
+        if (canStepAgain) {
+          setLog(`🩺 ${exp.name} se déplace (1/2 cases) : cliquez sur une 2e case reliée ou terminez l'action.`);
+          advanceIfNoApOrUnconscious();
+          render();
+          return;
+        }
+      }
+      advanceIfNoApOrUnconscious();
+      render();
+    };
+
     if (check.isCrawl) {
       setLog(`🪱 ${exp.name} rampe dans le Boyau (-2 PA).`);
     } else if (check.isSwim) {
       setLog(`🏊 ${exp.name} nage vers ${targObj.type} (-2 PA).`);
     } else {
-      setLog(`${exp.name} se déplace vers ${targObj.type} (-1 PA).`);
+      setLog(`${exp.name} se déplace vers ${targObj.type} (-${check.apCost} PA).`);
     }
-    applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
-      advanceIfNoApOrUnconscious();
-      render();
-    });
+
+    applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, afterFirstStep);
   }
 
   function useOverexert() {
@@ -2107,23 +2729,31 @@
     render();
   }
 
+  function getHealActionCost(actor, target) {
+    if (actor.id === 'medic' && target.id !== actor.id) return 1;
+    return 2;
+  }
+
   function getEligibleHealTargets(actor) {
     return explorers.filter(e =>
       !e.escaped &&
+      !e.diving &&
       e.x === actor.x &&
       e.y === actor.y &&
-      e.hp < e.maxHp
+      e.hp < e.maxHp &&
+      actor.ap >= getHealActionCost(actor, e)
     );
   }
 
   function applyHealToTarget(actor, target) {
+    const cost = getHealActionCost(actor, target);
     const wasUnconscious = target.hp === 0;
-    actor.ap -= 2;
+    actor.ap -= cost;
     target.hp = Math.min(target.maxHp, target.hp + 1);
     const selfLabel = target.id === actor.id ? 'lui-même' : target.name;
     setLog(wasUnconscious
-      ? `💚 ${actor.name} réanime ${selfLabel} (+1 PV) !`
-      : `💚 ${actor.name} soigne ${selfLabel} (+1 PV).`);
+      ? `💚 ${actor.name} réanime ${selfLabel} (+1 PV, -${cost} PA) !`
+      : `💚 ${actor.name} soigne ${selfLabel} (+1 PV, -${cost} PA).`);
     advanceIfNoApOrUnconscious();
     render();
   }
@@ -2138,14 +2768,15 @@
     clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
-    if (exp.ap < 2) {
-      setLog("Soigner coûte 2 PA.");
+    const minCost = exp.id === 'medic' ? 1 : 2;
+    if (exp.ap < minCost) {
+      setLog(`Soigner coûte ${minCost} PA.`);
       return;
     }
 
     const targets = getEligibleHealTargets(exp);
     if (targets.length === 0) {
-      setLog("Aucun spéléologue blessé sur cette tuile (ni soi-même).");
+      setLog("Aucun spéléologue blessé éligible sur cette case avec vos PA restants.");
       return;
     }
 
@@ -2158,14 +2789,15 @@
     const listEl = document.getElementById('heal-target-list');
     listEl.innerHTML = '';
     document.getElementById('heal-modal-desc').textContent =
-      `${exp.name} (2 PA) : choisissez qui regagne 1 PV sur cette tuile.`;
+      `${exp.name} (${exp.ap} PA) : choisissez qui regagne 1 PV sur cette tuile.`;
 
     targets.forEach(t => {
       const btn = document.createElement('button');
       const isSelf = t.id === exp.id;
+      const cost = getHealActionCost(exp, t);
       const stateTag = t.hp === 0 ? 'Inconscient' : `${t.hp}/${t.maxHp} PV`;
       btn.className = isSelf ? 'primary' : '';
-      btn.textContent = `${t.name}${isSelf ? ' (soi-même)' : ''} — ${stateTag} → +1 PV`;
+      btn.textContent = `${t.name}${isSelf ? ' (soi-même)' : ''} — ${stateTag} → +1 PV (${cost} PA)`;
       btn.onclick = () => {
         closeHealModal();
         applyHealToTarget(exp, t);
@@ -2190,8 +2822,9 @@
     clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp || !isConscious(exp)) return;
-    if (exp.ap < 2) {
-      setLog("Dégager des éboulis coûte 2 PA.");
+    const cost = exp.id === 'geologist' ? 1 : 2;
+    if (exp.ap < cost) {
+      setLog(`Dégager des éboulis coûte ${cost} PA.`);
       return;
     }
 
@@ -2211,9 +2844,9 @@
       return;
     }
 
-    exp.ap -= 2;
+    exp.ap -= cost;
     targetTile.rubble = false;
-    setLog(`⛏️ ${exp.name} dégage les éboulis (-2 PA).`);
+    setLog(`⛏️ ${exp.name} dégage les éboulis (-${cost} PA).`);
     advanceIfNoApOrUnconscious();
     render();
   }
@@ -2229,9 +2862,12 @@
     }
 
     exp.ap -= 2;
+    const threshold = getSkillSuccessThreshold(exp);
+    const bonus = exp.id === 'leader' ? 1 : 0;
     enqueueDiceRolls([{
       title: `Se cacher — ${exp.name}`,
-      description: `${exp.name} tente de se cacher (4+ requis pour réussir).`,
+      description: `${exp.name} tente de se cacher (${threshold}+ requis pour réussir).`,
+      bonus,
       onRolled: (val) => {
         if (val >= 4) {
           exp.hiddenThisTurn = true;
@@ -2275,11 +2911,14 @@
     const exp = getActiveExplorer();
     if (!exp) return;
 
-    if (!exp.escaped && exp.hp > 0 && exp.overexerted) {
+    if (!exp.escaped && !exp.diving && exp.hp > 0 && exp.overexerted) {
       exp.overexerted = false;
+      const threshold = getSkillSuccessThreshold(exp);
+      const bonus = exp.id === 'leader' ? 1 : 0;
       enqueueDiceRolls([{
         title: `Se dépasser — ${exp.name}`,
-        description: `Jet de fin de tour pour l'effort excessif de ${exp.name} (4+ requis).`,
+        description: `Jet de fin de tour pour l'effort excessif de ${exp.name} (${threshold}+ requis).`,
+        bonus,
         onRolled: (val) => {
           if (val >= 4) {
             setLog(`⚡ Effort excessif réussi (${val}) pour ${exp.name}.`);
@@ -2303,6 +2942,10 @@
     if (gameOver || isModalOrAnimationBlocking()) return;
     const exp = getActiveExplorer();
     if (!exp) return;
+    if (exp.diving) {
+      finishCurrentExplorerTurn();
+      return;
+    }
     if (!isConscious(exp)) {
       finishCurrentExplorerTurn();
       return;
@@ -2361,7 +3004,7 @@
 
   function getNearestExplorerDistance(x, y, { requireVisible = false } = {}) {
     const candidates = explorers.filter(e => {
-      if (e.escaped || e.hp <= 0) return false;
+      if (e.escaped || e.diving || e.hp <= 0 || e.id === 'scout') return false;
       if (grid[`${e.x},${e.y}`]?.kind === 'exit') return false;
       if (requireVisible && e.hiddenThisTurn) return false;
       return true;
@@ -2394,7 +3037,9 @@
   function findNearestTargetForHorror(h) {
     const candidates = explorers.filter(e =>
       !e.escaped &&
+      !e.diving &&
       e.hp > 0 &&
+      e.id !== 'scout' &&
       !e.hiddenThisTurn &&
       grid[`${e.x},${e.y}`]?.kind !== 'exit'
     );
@@ -2491,7 +3136,13 @@
       exp.hiddenThisTurn = false;
       exp.actedThisTurn = false;
       exp.overexerted = false;
-      exp.ap = (!exp.escaped && exp.hp > 0) ? exp.maxAp : 0;
+      exp.leaderDirectUsedThisTurn = false;
+      exp.geologistSwapUsedThisTurn = false;
+      if (exp.diving) {
+        exp.diving = false;
+        setLog(`🤿 ${exp.name} refait surface sur la tuile Inondable (${exp.x},${exp.y}) !`);
+      }
+      exp.ap = (!exp.escaped && !exp.diving && exp.hp > 0) ? exp.maxAp : 0;
     });
 
     turnQueue = buildTurnQueue(firstExplorerIndex);
@@ -2513,10 +3164,11 @@
     if (card.kind === 'time_out') {
       timeExpired = true;
       document.getElementById('time-out-badge').style.display = 'inline-block';
-      const targets = explorers.filter(exp => !exp.escaped && grid[`${exp.x},${exp.y}`]?.kind !== 'exit');
+      const targets = explorers.filter(exp => !exp.escaped && !exp.diving && grid[`${exp.x},${exp.y}`]?.kind !== 'exit');
       const rolls = targets.map(exp => ({
         title: `Temps écoulé — ${exp.name}`,
-        description: `Les ténèbres gagnent ${exp.name} (4+ requis pour rester conscient).`,
+        description: `Les ténèbres gagnent ${exp.name} (${getSkillSuccessThreshold(exp)}+ requis pour rester conscient).`,
+        bonus: exp.id === 'leader' ? 1 : 0,
         onRolled: (val) => {
           if (val >= 4) {
             return 'Résiste aux ténèbres';
@@ -2538,10 +3190,11 @@
     for (let m = 0; m < card.mult; m++) {
       if (card.kind === 'tremor') {
         explorers.forEach(exp => {
-          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind !== 'exit') {
+          if (!exp.escaped && !exp.diving && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind !== 'exit') {
             rolls.push({
               title: `${card.title} — ${exp.name}`,
-              description: `Jet de secousse pour ${exp.name} (4+ requis pour éviter 1 dégât).`,
+              description: `Jet de secousse pour ${exp.name} (${getSkillSuccessThreshold(exp)}+ requis pour éviter 1 dégât).`,
+              bonus: exp.id === 'leader' ? 1 : 0,
               onRolled: (val) => {
                 if (val >= 4) {
                   return 'Évite la secousse';
@@ -2560,14 +3213,14 @@
           }
         });
         explorers.forEach(exp => {
-          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.flooded) {
+          if (!exp.escaped && !exp.diving && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.flooded) {
             damageExplorer(exp, 1, `🌊 Inondation : ${exp.name} est sur une case inondée et perd 1 PV.`, 'flood');
           }
         });
       } else if (card.kind === 'gas') {
         gasSurgeActive = true;
         explorers.forEach(exp => {
-          if (!exp.escaped && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind === 'gas') {
+          if (!exp.escaped && !exp.diving && exp.hp > 0 && grid[`${exp.x},${exp.y}`]?.kind === 'gas') {
             damageExplorer(exp, 2, null, 'gas');
           }
         });
@@ -2576,14 +3229,14 @@
         rolls.push({
           title: card.mult > 1 ? `${card.title} (lancer ${waveNum}/${card.mult})` : `${card.title} (dé éboulement)`,
           description: 'Lancez le dé : chaque case Éboulement affichant ce chiffre subit un éboulement.',
-          onRolled: (val) => {
+          onRolled: (_eff, rawVal) => {
             let triggeredTiles = 0;
             Object.values(grid).forEach(t => {
-              if (t.kind === 'rubble' && t.dieTarget && t.dieTarget.includes(val)) {
+              if (t.kind === 'rubble' && t.dieTarget && t.dieTarget.includes(rawVal)) {
                 triggeredTiles++;
                 t.rubble = true;
                 explorers.forEach(exp => {
-                  if (!exp.escaped && exp.hp > 0 && exp.x === t.x && exp.y === t.y) {
+                  if (!exp.escaped && !exp.diving && exp.hp > 0 && exp.x === t.x && exp.y === t.y) {
                     damageExplorer(exp, 3, null, 'rubble');
                   }
                 });
@@ -2639,7 +3292,7 @@
     board.innerHTML = '';
 
     const activeExp = getActiveExplorer();
-    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
+    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !divingMode && !demolishMode && !isModalOrAnimationBlocking() && activeExp && isConscious(activeExp);
     const overexertWindow = canAct && isInOverexertWindow(activeExp);
 
     const runTargets = (!gameOver && runningState && activeExp && isConscious(activeExp))
@@ -2654,18 +3307,29 @@
       ? new Set(getValidAdjacentCrawlTiles(activeExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
+    const diveTargets = (!gameOver && divingMode && activeExp && isConscious(activeExp))
+      ? new Set(Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === activeExp.x && t.y === activeExp.y)).map(t => `${t.x},${t.y}`))
+      : new Set();
+
+    const demolishTargets = (!gameOver && demolishMode && activeExp && isConscious(activeExp))
+      ? new Set(getDemolishAdjacentTargets(activeExp).map(t => `${t.x},${t.y}`))
+      : new Set();
+
     Object.values(grid).forEach(tile => {
       const el = document.createElement('div');
       const key = `${tile.x},${tile.y}`;
       const isRunTarg = runTargets.has(key);
       const isSwimTarg = swimTargets.has(key);
       const isCrawlTarg = crawlTargets.has(key);
-      el.className = `tile ${isRunTarg ? 'run-target' : ''} ${isSwimTarg ? 'swim-target' : ''} ${isCrawlTarg ? 'crawl-target' : ''}`;
+      const isDiveTarg = diveTargets.has(key);
+      const isDemolishTarg = demolishTargets.has(key);
+
+      el.className = `tile ${isRunTarg ? 'run-target' : ''} ${isSwimTarg ? 'swim-target' : ''} ${isCrawlTarg ? 'crawl-target' : ''} ${isDiveTarg ? 'dive-target' : ''} ${isDemolishTarg ? 'demolish-target' : ''}`;
       el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
       el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
 
       let markersHTML = '';
-      if (tile.flooded) markersHTML += `<span class="marker-tag" style="background:#1d4ed8;">INONDÉE</span>`;
+      if (tile.flooded) markersHTML += `<span class="marker-tag" style="background:#1d4ed8;">EAU</span>`;
       if (tile.rubble) markersHTML += `<span class="marker-tag" style="background:#b45309;">ÉBOULIS</span>`;
       if (tile.ropes && tile.ropes.some(Boolean)) markersHTML += `<span class="marker-tag" style="background:#92400e; border-color:#fbbf24; color:#fef3c7;">CORDE</span>`;
 
@@ -2715,7 +3379,7 @@
     }
 
     explorers.forEach((p, idx) => {
-      if (p.escaped) return;
+      if (p.escaped || p.diving) return;
       const off = getPawnOffset(idx);
       const pawn = document.createElement('div');
       pawn.className = `pawn ${idx === activeIndex && !gameOver ? 'active' : ''} ${p.hp === 0 ? 'unconscious' : ''}`;
@@ -2742,10 +3406,10 @@
       const isCurrent = idx === activeIndex && !gameOver;
       const statusText = p.escaped
         ? 'SORTI'
-        : (p.hp === 0 ? 'INCONSCIENT' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`));
+        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`)));
 
       const card = document.createElement('div');
-      card.className = `explorer-card ${isCurrent ? 'active' : ''} ${p.actedThisTurn ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''}`;
+      card.className = `explorer-card ${isCurrent ? 'active' : ''} ${p.actedThisTurn ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''} ${p.diving ? 'diving' : ''}`;
       card.innerHTML = `
         <div class="explorer-top">
           <span><i class="dot" style="background:${p.color}"></i>${p.name}${idx === firstExplorerIndex ? ' ★' : ''}</span>
@@ -2755,6 +3419,7 @@
           <span>${p.hiddenThisTurn ? 'Caché' : (isCurrent ? 'À jouer' : 'En attente')}</span>
           <span>${statusText}</span>
         </div>
+        <div class="explorer-skill" title="${p.role}">${p.skillShort}</div>
       `;
       teamBar.appendChild(card);
     });
@@ -2766,11 +3431,16 @@
     document.getElementById('horror-count').textContent = horrors.length;
     document.getElementById('danger-count').textContent = dangerDeck.length;
 
-    document.getElementById('normal-controls').style.display = (!placingState && !runningState && !swimmingMode && !crawlingMode) ? 'flex' : 'none';
+    const inSpecialMode = swimmingMode || crawlingMode || divingMode || demolishMode;
+    document.getElementById('normal-controls').style.display = (!placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
     document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
     document.getElementById('swim-controls').style.display = swimmingMode ? 'flex' : 'none';
     document.getElementById('crawl-controls').style.display = crawlingMode ? 'flex' : 'none';
+    document.getElementById('dive-controls').style.display = divingMode ? 'flex' : 'none';
+    document.getElementById('demolish-controls').style.display = demolishMode ? 'flex' : 'none';
+
+    refreshPlacementSpecialButtons(activeExp);
 
     if (placingState) {
       const valid = isRotationConnectedToOrigin(placingState.tile.exits, placingState.rotation, placingState.dirIndex);
@@ -2778,18 +3448,58 @@
     }
 
     const canStandardAction = canAct && !overexertWindow;
-    const hasRopeTarget = canStandardAction && activeExp.ap >= 2 && getEligibleRopeTargets(activeExp).length > 0;
+    const ropeCost = (activeExp && activeExp.id === 'climber') ? 1 : 2;
+    const healMinCost = (activeExp && activeExp.id === 'medic') ? 1 : 2;
+    const clearCost = (activeExp && activeExp.id === 'geologist') ? 1 : 2;
+
+    const hasRopeTarget = canStandardAction && activeExp.ap >= ropeCost && getEligibleRopeTargets(activeExp).length > 0;
     const hasCrawlAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentCrawlTiles(activeExp).length > 0;
     const hasSwimAdj = canStandardAction && activeExp.ap >= 2 && getValidAdjacentSwimTiles(activeExp).length > 0;
-    const hasHealTarget = canStandardAction && activeExp.ap >= 2 && getEligibleHealTargets(activeExp).length > 0;
+    const hasHealTarget = canStandardAction && activeExp.ap >= healMinCost && getEligibleHealTargets(activeExp).length > 0;
 
-    document.getElementById('btn-rope').disabled = !hasRopeTarget;
+    let canUseSpecialBtn = false;
+    let specialLabel = 'Capacité spéciale';
+    if (canStandardAction && activeExp) {
+      if (activeExp.id === 'leader') {
+        specialLabel = 'Diriger allié (1 PA)';
+        canUseSpecialBtn = !activeExp.leaderDirectUsedThisTurn && activeExp.ap >= 1 && getEligibleLeaderTargets(activeExp).length > 0;
+      } else if (activeExp.id === 'bodyguard') {
+        specialLabel = 'Repousser (1 PA)';
+        canUseSpecialBtn = activeExp.ap >= 1 && getEligibleGuardRepelTargets(activeExp).length > 0;
+      } else if (activeExp.id === 'diver') {
+        specialLabel = 'Plonger (2 PA)';
+        const currT = grid[`${activeExp.x},${activeExp.y}`];
+        const hasOtherF = Object.values(grid).some(t => t.kind === 'floodable' && !(t.x === activeExp.x && t.y === activeExp.y));
+        canUseSpecialBtn = activeExp.ap >= 2 && currT && currT.kind === 'floodable' && hasOtherF;
+      } else if (activeExp.id === 'engineer') {
+        specialLabel = `Démolir (${activeExp.engineerCharges}/3 · 2 PA)`;
+        canUseSpecialBtn = activeExp.ap >= 2 && activeExp.engineerCharges > 0 && getDemolishAdjacentTargets(activeExp).length > 0;
+      } else {
+        specialLabel = 'Capacité passive';
+        canUseSpecialBtn = false;
+      }
+    }
+
+    const btnSpec = document.getElementById('btn-special');
+    btnSpec.textContent = specialLabel;
+    btnSpec.disabled = !canUseSpecialBtn;
+
+    const btnRope = document.getElementById('btn-rope');
+    btnRope.textContent = `Poser corde (${ropeCost} PA)`;
+    btnRope.disabled = !hasRopeTarget;
+
+    const btnHeal = document.getElementById('btn-heal');
+    btnHeal.textContent = activeExp && activeExp.id === 'medic' ? 'Soigner / Bander (1-2 PA)' : 'Soigner (2 PA)';
+    btnHeal.disabled = !hasHealTarget;
+
+    const btnClear = document.getElementById('btn-clear');
+    btnClear.textContent = `Dégager éboulis (${clearCost} PA)`;
+    btnClear.disabled = !canStandardAction || activeExp.ap < clearCost;
+
     document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
     document.getElementById('btn-run').disabled = !canStandardAction || activeExp.ap < 2;
     document.getElementById('btn-overexert').disabled = !canAct || activeExp.overexerted;
-    document.getElementById('btn-heal').disabled = !hasHealTarget;
-    document.getElementById('btn-clear').disabled = !canStandardAction || activeExp.ap < 2;
     document.getElementById('btn-hide').disabled = !canStandardAction || activeExp.ap < 2;
     document.getElementById('btn-end-turn').disabled = !canAct;
   }
@@ -2839,6 +3549,14 @@
       return;
     }
 
+    if (specialModalOpen) {
+      if (e.key === 'Escape') {
+        closeSpecialModal();
+        render();
+      }
+      return;
+    }
+
     if (ropeModalOpen) {
       if (e.key === 'Escape') {
         closeRopeModal();
@@ -2881,14 +3599,10 @@
     }
 
     if (e.key === 'Escape') {
-      if (swimmingMode) {
-        cancelSwimMode();
-        return;
-      }
-      if (crawlingMode) {
-        cancelCrawlMode();
-        return;
-      }
+      if (swimmingMode) { cancelSwimMode(); return; }
+      if (crawlingMode) { cancelCrawlMode(); return; }
+      if (divingMode) { cancelDiveMode(); return; }
+      if (demolishMode) { cancelDemolishMode(); return; }
       if (!gameOver && !placingState && !runningState) {
         e.preventDefault();
         finishCurrentExplorerTurn();
