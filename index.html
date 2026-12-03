@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.9</title>
+  <title>Last Light Below — v1.2.10</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -629,7 +629,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.9</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.10</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -649,7 +649,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.9).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.10).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -816,7 +816,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.9';
+  const APP_VERSION = 'v1.2.10';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -984,8 +984,7 @@
   let activeIndex = 0;
   let firstExplorerIndex = 0;
 
-  // État quand le Chef dirige un allié pour une action de 1 PA
-  let directedState = null; // { leaderIdx, allyIdx }
+  let directedState = null;
 
   let turn = 1;
   let timeExpired = false;
@@ -1833,7 +1832,6 @@
     return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
-  // --- Capacités spéciales & Diriger (Chef) ---
   function closeSpecialModal() {
     specialModalOpen = false;
     document.getElementById('special-modal-backdrop').style.display = 'none';
@@ -1844,7 +1842,6 @@
     const currTile = grid[`${ally.x},${ally.y}`];
     if (!currTile) return false;
 
-    // 1. Déplacement sur 1 PA
     for (let d = 0; d < 4; d++) {
       const nx = ally.x + DIRS[d].dx;
       const ny = ally.y + DIRS[d].dy;
@@ -1853,7 +1850,6 @@
         const st = getStepCost(currTile, adj, d, ally);
         if (st.ok && st.apCost === 1) return true;
       } else if (caveDeck.length > 0) {
-        // 2. Explorer / Découvrir sur 1 PA
         const pExits = getRotatedExits(currTile.exits, currTile.rotation);
         if (pExits[d] === 1 && !(doesTileDirRequireRope(currTile, d) && !isTileDirRopeSecured(currTile, d))) {
           return true;
@@ -1861,7 +1857,6 @@
       }
     }
 
-    // 3. Capacité active à 1 PA (ex. Repousser du Garde du corps)
     if (ally.id === 'bodyguard' && getEligibleGuardRepelTargets(ally).length > 0) {
       return true;
     }
@@ -3622,7 +3617,7 @@
     document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
     document.getElementById('btn-swim').disabled = !hasSwimAdj;
     document.getElementById('btn-run').disabled = !canStandardAction || actingExp.ap < 2;
-    document.getElementById('btn-overexert').disabled = !canAct || overexertWindow || Boolean(directedState) || actingExp.overexerted;
+    document.getElementById('btn-overexert').disabled = !canAct || Boolean(directedState) || actingExp.overexerted;
     document.getElementById('btn-hide').disabled = !canStandardAction || actingExp.ap < 2;
     document.getElementById('btn-end-turn').disabled = !canAct || Boolean(directedState);
   }
