@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.11</title>
+  <title>Last Light Below — v1.2.12</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -81,6 +81,7 @@
       gap: 8px;
       overflow-x: auto;
       z-index: 10;
+      align-items: stretch;
     }
 
     .explorer-card {
@@ -108,6 +109,56 @@
     .explorer-card.unconscious { border-color: var(--danger); background: #241417; }
     .explorer-card.escaped { border-color: var(--ok); background: #102218; }
     .explorer-card.diving { border-style: dashed; border-color: #38bdf8; }
+
+    .geologist-stash-card {
+      background: #1c1711;
+      border: 1px solid rgba(249, 115, 22, 0.55);
+      border-radius: 8px;
+      padding: 5px 9px;
+      min-width: 185px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .stash-mini-tile {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      background: var(--cave-wall);
+      border: 1px solid rgba(249, 115, 22, 0.5);
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .stash-mini-tile svg { width: 100%; height: 100%; display: block; }
+    .stash-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .stash-title {
+      font-size: 10px;
+      font-weight: 800;
+      color: #fb923c;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+    .stash-type {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stash-sub {
+      font-size: 10px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     .explorer-top {
       display: flex;
@@ -587,7 +638,7 @@
 
     #log {
       position: fixed;
-      top: 108px;
+      top: 112px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(9, 11, 15, 0.92);
@@ -605,7 +656,7 @@
 
     #danger-banner {
       position: fixed;
-      top: 138px;
+      top: 142px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(127, 29, 29, 0.92);
@@ -629,7 +680,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.11</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.12</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -649,7 +700,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.11).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.12).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -732,7 +783,7 @@
   </div>
 </div>
 
-<!-- Pop-up : Capacité spéciale générique (Diriger, Repousser, etc.) -->
+<!-- Pop-up : Capacité spéciale générique (Diriger, Repousser, Éboulis, etc.) -->
 <div id="special-modal-backdrop" class="modal-backdrop">
   <div class="modal-card">
     <h3 id="special-modal-title">Capacité spéciale</h3>
@@ -816,7 +867,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.11';
+  const APP_VERSION = 'v1.2.12';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -1298,7 +1349,6 @@
       escaped: false,
       diving: false,
       scoutCharges: 3,
-      geologistSwapUsedThisTurn: false,
       leaderDirectUsedThisTurn: false,
       engineerCharges: 3,
       offsetIndex: idx
@@ -1373,6 +1423,12 @@
     return res;
   }
 
+  function formatExitsSummary(exits) {
+    const names = ['N', 'E', 'S', 'O'];
+    const open = exits.map((v, i) => (v ? names[i] : null)).filter(Boolean);
+    return open.length > 0 ? open.join('·') : 'Aucune';
+  }
+
   function isTileDirRopeSecured(tile, dir) {
     return Boolean(tile && tile.ropes && tile.ropes[dir]);
   }
@@ -1435,6 +1491,35 @@
     }
 
     return `<svg viewBox="0 0 90 90">${paths}</svg>`;
+  }
+
+  function renderGeologistStashCardHTML() {
+    const hasGeologist = explorers.some(sp => sp.id === 'geologist');
+    if (!hasGeologist) return '';
+
+    if (!geologistReservedTile) {
+      return `
+        <div class="geologist-stash-card" title="Aucune tuile en réserve pour le Géologue">
+          <div class="stash-info">
+            <span class="stash-title">Réserve Géologue</span>
+            <span class="stash-type" style="color:var(--muted);">Vide</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const exitsText = formatExitsSummary(geologistReservedTile.exits);
+    const dieText = geologistReservedTile.dieTarget ? ` · Dé ${geologistReservedTile.dieTarget.join('/')}` : '';
+    return `
+      <div class="geologist-stash-card" title="Tuile de réserve du Géologue : ${geologistReservedTile.type} (Sorties : ${exitsText}${dieText})">
+        <div class="stash-mini-tile">${createTileSVG(geologistReservedTile, 0)}</div>
+        <div class="stash-info">
+          <span class="stash-title">Réserve Géologue</span>
+          <span class="stash-type">${geologistReservedTile.type}</span>
+          <span class="stash-sub">Sorties : ${exitsText}${dieText}</span>
+        </div>
+      </div>
+    `;
   }
 
   function setLog(msg) {
@@ -1917,23 +2002,10 @@
         const nx = guard.x + DIRS[d].dx;
         const ny = guard.y + DIRS[d].dy;
         if (h.x === nx && h.y === ny) {
-          const nTile = grid[`${nx},${ny}`];
-          const nExits = nTile ? getRotatedExits(nTile.exits, nTile.rotation) : [0, 0, 0, 0];
-          const pushTargets = [];
-          for (let pd = 0; pd < 4; pd++) {
-            if (nExits[pd] === 1) {
-              const px = nx + DIRS[pd].dx;
-              const py = ny + DIRS[pd].dy;
-              if (grid[`${px},${py}`]) {
-                pushTargets.push({ x: px, y: py, label: `Case (${px},${py}) — ${DIRS[pd].label}` });
-              }
-            }
-          }
           hits.push({
             horrorIdx: hIdx,
             horror: h,
-            dirLabel: DIRS[d].label,
-            pushTargets
+            dirLabel: DIRS[d].label
           });
         }
       }
@@ -2012,7 +2084,7 @@
       specialModalOpen = true;
       document.getElementById('special-modal-title').textContent = 'Diriger — Repousser (1 PA dirigé)';
       document.getElementById('special-modal-desc').textContent =
-        'Choisissez l’Horreur adjacente à repousser :';
+        'Choisissez l’Horreur adjacente à retirer du plateau :';
       const list = document.getElementById('special-target-list');
       list.innerHTML = '';
 
@@ -2023,16 +2095,9 @@
         btn.onclick = () => {
           closeSpecialModal();
           spendEffectiveAp(ally, 1);
-          if (item.pushTargets.length > 0) {
-            const dest = item.pushTargets[0];
-            item.horror.x = dest.x;
-            item.horror.y = dest.y;
-            killExplorersAtPosition(dest.x, dest.y, '👹 L’Horreur repoussée frappe');
-            setLog(`🛡️ ${ally.name} repousse l'Horreur vers (${dest.x},${dest.y}) (action dirigée).`);
-          } else {
-            horrors.splice(item.horrorIdx, 1);
-            setLog(`🛡️ ${ally.name} repousse et chasse l'Horreur (action dirigée).`);
-          }
+          const currentIdx = horrors.indexOf(item.horror);
+          if (currentIdx !== -1) horrors.splice(currentIdx, 1);
+          setLog(`🛡️ ${ally.name} repousse et retire l'Horreur du plateau (action dirigée).`);
           finishDirectedActionAndReturnToLeader();
           render();
         };
@@ -2113,7 +2178,7 @@
       specialModalOpen = true;
       document.getElementById('special-modal-title').textContent = 'Garde du corps — Repousser (1 PA)';
       document.getElementById('special-modal-desc').textContent =
-        'Choisissez l’Horreur adjacente à repousser (ou retirer si aucune sortie libre).';
+        'Choisissez l’Horreur adjacente à repousser et retirer du plateau :';
       const list = document.getElementById('special-target-list');
       list.innerHTML = '';
 
@@ -2124,16 +2189,9 @@
         btn.onclick = () => {
           closeSpecialModal();
           spendEffectiveAp(exp, 1);
-          if (item.pushTargets.length > 0) {
-            const dest = item.pushTargets[0];
-            item.horror.x = dest.x;
-            item.horror.y = dest.y;
-            killExplorersAtPosition(dest.x, dest.y, '👹 L’Horreur repoussée frappe');
-            setLog(`🛡️ ${exp.name} repousse l'Horreur vers (${dest.x},${dest.y}) (-1 PA).`);
-          } else {
-            horrors.splice(item.horrorIdx, 1);
-            setLog(`🛡️ ${exp.name} repousse et chasse l'Horreur hors de portée (-1 PA).`);
-          }
+          const currentIdx = horrors.indexOf(item.horror);
+          if (currentIdx !== -1) horrors.splice(currentIdx, 1);
+          setLog(`🛡️ ${exp.name} repousse et retire l'Horreur du plateau (-1 PA).`);
           if (directedState) {
             finishDirectedActionAndReturnToLeader();
             render();
@@ -2291,7 +2349,7 @@
     scoutBtn.style.display = showScout ? 'inline-block' : 'none';
     if (showScout) scoutBtn.textContent = `Éclaireur : défausser (${exp.scoutCharges}/3)`;
 
-    const showGeo = Boolean(placingState && exp && exp.id === 'geologist' && geologistReservedTile && !exp.geologistSwapUsedThisTurn);
+    const showGeo = Boolean(placingState && exp && exp.id === 'geologist' && geologistReservedTile);
     geoBtn.style.display = showGeo ? 'inline-block' : 'none';
     if (showGeo) geoBtn.textContent = `Géologue : échanger (${geologistReservedTile.type})`;
   }
@@ -2310,14 +2368,13 @@
 
   function useGeologistSwapTile() {
     const exp = getActingExplorer();
-    if (!placingState || !exp || exp.id !== 'geologist' || !geologistReservedTile || exp.geologistSwapUsedThisTurn) return;
+    if (!placingState || !exp || exp.id !== 'geologist' || !geologistReservedTile) return;
     const currentDrawn = placingState.tile;
     const fromReserve = geologistReservedTile;
     geologistReservedTile = currentDrawn;
-    exp.geologistSwapUsedThisTurn = true;
     placingState.tile = fromReserve;
     placingState.rotation = findInitialValidRotation(fromReserve.exits, placingState.dirIndex);
-    setLog(`🪨 ${exp.name} échange "${currentDrawn.type}" avec sa réserve "${fromReserve.type}" (reste en réserve).`);
+    setLog(`🪨 ${exp.name} échange "${currentDrawn.type}" avec sa réserve "${fromReserve.type}" (échange libre).`);
     render();
   }
 
@@ -2641,10 +2698,6 @@
     const drawn = caveDeck.pop();
     const initialRot = findInitialValidRotation(drawn.exits, dirIndex);
 
-    if (exp.id === 'geologist') {
-      exp.geologistSwapUsedThisTurn = false;
-    }
-
     placingState = {
       tile: drawn,
       nx,
@@ -2784,7 +2837,6 @@
       exp.x = tx;
       exp.y = ty;
       spendEffectiveAp(exp, 1);
-      if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
       setLog(`👑 ${exp.name} se déplace vers ${targObj.type} (action dirigée, 1 PA).`);
       applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
         finishDirectedActionAndReturnToLeader();
@@ -2808,7 +2860,6 @@
         exp.ap -= 2;
       }
       exp.sprintRemaining = 0;
-      if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
       exp.x = tx;
       exp.y = ty;
       runningState.stepsLeft -= 1;
@@ -2848,7 +2899,6 @@
     clearMovementModes();
     exp.x = tx;
     exp.y = ty;
-    if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
     const stepInfo = consumeStepCostForExplorer(exp, check);
 
     if (check.isCrawl) {
@@ -2975,6 +3025,36 @@
     render();
   }
 
+  function getEligibleRubbleClearTargets(exp) {
+    const targets = [];
+    const curr = grid[`${exp.x},${exp.y}`];
+    if (curr && curr.rubble) {
+      targets.push({
+        tile: curr,
+        label: `${curr.type} (case actuelle ${curr.x},${curr.y})`
+      });
+    }
+    for (let d = 0; d < 4; d++) {
+      const adj = grid[`${exp.x + DIRS[d].dx},${exp.y + DIRS[d].dy}`];
+      if (adj && adj.rubble) {
+        targets.push({
+          tile: adj,
+          label: `${adj.type} — ${DIRS[d].label} (${adj.x},${adj.y})`
+        });
+      }
+    }
+    return targets;
+  }
+
+  function executeClearRubbleOnTile(exp, targetTile, cost) {
+    exp.ap -= cost;
+    exp.sprintRemaining = 0;
+    targetTile.rubble = false;
+    setLog(`⛏️ ${exp.name} dégage les éboulis sur ${targetTile.type} (${targetTile.x},${targetTile.y}) (-${cost} PA).`);
+    advanceIfNoApOrUnconscious();
+    render();
+  }
+
   function clearRubbleAction() {
     if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
@@ -2986,27 +3066,44 @@
       return;
     }
 
-    const curr = grid[`${exp.x},${exp.y}`];
-    let targetTile = curr && curr.rubble ? curr : null;
-    if (!targetTile) {
-      for (let d = 0; d < 4; d++) {
-        const adj = grid[`${exp.x + DIRS[d].dx},${exp.y + DIRS[d].dy}`];
-        if (adj && adj.rubble) {
-          targetTile = adj;
-          break;
-        }
-      }
-    }
-    if (!targetTile) {
+    const targets = getEligibleRubbleClearTargets(exp);
+    if (targets.length === 0) {
       setLog("Aucun marqueur Éboulis sur cette tuile ou une tuile adjacente.");
       return;
     }
 
-    exp.ap -= cost;
-    exp.sprintRemaining = 0;
-    targetTile.rubble = false;
-    setLog(`⛏️ ${exp.name} dégage les éboulis (-${cost} PA).`);
-    advanceIfNoApOrUnconscious();
+    if (targets.length === 1) {
+      executeClearRubbleOnTile(exp, targets[0].tile, cost);
+      return;
+    }
+
+    specialModalOpen = true;
+    document.getElementById('special-modal-title').textContent = `Dégager éboulis (${cost} PA)`;
+    document.getElementById('special-modal-desc').textContent =
+      'Plusieurs cases avec Éboulis sont accessibles. Choisissez celle à dégager :';
+    const list = document.getElementById('special-target-list');
+    list.innerHTML = '';
+
+    targets.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.className = idx === 0 ? 'primary' : '';
+      btn.textContent = item.label;
+      btn.onclick = () => {
+        closeSpecialModal();
+        executeClearRubbleOnTile(exp, item.tile, cost);
+      };
+      list.appendChild(btn);
+    });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = 'Annuler';
+    cancelBtn.onclick = () => {
+      closeSpecialModal();
+      render();
+    };
+    list.appendChild(cancelBtn);
+
+    document.getElementById('special-modal-backdrop').style.display = 'flex';
     render();
   }
 
@@ -3321,7 +3418,6 @@
       exp.overexerted = false;
       exp.sprintRemaining = 0;
       exp.leaderDirectUsedThisTurn = false;
-      exp.geologistSwapUsedThisTurn = false;
       if (exp.diving) {
         exp.diving = false;
         setLog(`🤿 ${exp.name} refait surface sur la tuile Inondable (${exp.x},${exp.y}) !`);
@@ -3614,6 +3710,11 @@
       teamBar.appendChild(card);
     });
 
+    const stashHTML = renderGeologistStashCardHTML();
+    if (stashHTML) {
+      teamBar.insertAdjacentHTML('beforeend', stashHTML);
+    }
+
     document.getElementById('turn-count').textContent = turn;
     document.getElementById('active-name').textContent = directedState
       ? `${actingExp.name} (dirigé)`
@@ -3659,6 +3760,7 @@
     const hasCrawlAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentCrawlTiles(actingExp).length > 0;
     const hasSwimAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentSwimTiles(actingExp).length > 0;
     const hasHealTarget = canStandardAction && actingExp.ap >= healMinCost && getEligibleHealTargets(actingExp).length > 0;
+    const hasRubbleTarget = canStandardAction && actingExp.ap >= clearCost && getEligibleRubbleClearTargets(actingExp).length > 0;
 
     let canUseSpecialBtn = false;
     let specialLabel = 'Capacité spéciale';
@@ -3689,18 +3791,27 @@
 
     const btnRope = document.getElementById('btn-rope');
     btnRope.textContent = `Poser corde (${ropeCost} PA)`;
+    btnRope.style.display = hasRopeTarget ? 'inline-block' : 'none';
     btnRope.disabled = !hasRopeTarget;
 
     const btnHeal = document.getElementById('btn-heal');
     btnHeal.textContent = actingExp && actingExp.id === 'medic' ? 'Soigner / Bander (1-2 PA)' : 'Soigner (2 PA)';
+    btnHeal.style.display = hasHealTarget ? 'inline-block' : 'none';
     btnHeal.disabled = !hasHealTarget;
 
     const btnClear = document.getElementById('btn-clear');
     btnClear.textContent = `Dégager éboulis (${clearCost} PA)`;
-    btnClear.disabled = !canStandardAction || actingExp.ap < clearCost;
+    btnClear.style.display = hasRubbleTarget ? 'inline-block' : 'none';
+    btnClear.disabled = !hasRubbleTarget;
 
-    document.getElementById('btn-crawl').disabled = !hasCrawlAdj;
-    document.getElementById('btn-swim').disabled = !hasSwimAdj;
+    const btnCrawl = document.getElementById('btn-crawl');
+    btnCrawl.style.display = hasCrawlAdj ? 'inline-block' : 'none';
+    btnCrawl.disabled = !hasCrawlAdj;
+
+    const btnSwim = document.getElementById('btn-swim');
+    btnSwim.style.display = hasSwimAdj ? 'inline-block' : 'none';
+    btnSwim.disabled = !hasSwimAdj;
+
     document.getElementById('btn-run').disabled = !canStandardAction || actingExp.ap < 2;
     document.getElementById('btn-overexert').disabled = !canAct || Boolean(directedState) || actingExp.overexerted;
     document.getElementById('btn-hide').disabled = !canStandardAction || actingExp.ap < 2;
