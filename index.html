@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.10</title>
+  <title>Last Light Below — v1.2.11</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -629,7 +629,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.10</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.11</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -649,7 +649,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.10).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.11).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -816,7 +816,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.10';
+  const APP_VERSION = 'v1.2.11';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -862,7 +862,7 @@
     { type: 'Rétrécissement', exits: [1, 0, 1, 0], count: 4, color: '#581c87', label: 'BOYAU', kind: 'tight' },
     { type: 'Corniche', exits: [1, 0, 1, 0], count: 3, color: '#164e63', label: 'CORNICHE', kind: 'ledge' },
     { type: 'Chute', exits: [1, 0, 1, 0], count: 3, color: '#0f766e', label: 'CHUTE', kind: 'drop' },
-    { type: 'Terrain Accidenté', exits: [1, 1, 0, 0], count: 2, color: '#713f12', label: 'ACCIDENTÉ', kind: 'rough' }
+    { type: 'Terrain Accidenté', exits: [1, 1, 1, 1], count: 2, color: '#713f12', label: 'ACCIDENTÉ', kind: 'rough' }
   ];
 
   const BASE_DANGER_CARDS = [
@@ -906,8 +906,8 @@
       id: 'medic',
       name: 'Médecin',
       short: 'MÉ',
-      skillShort: 'Déplace 2 cases · Bander (1 PA)',
-      role: 'Déplacement 2 cases · Soigne allié pour 1 PA',
+      skillShort: 'Sprinter (2 dépl./1 PA) · Bander (1 PA)',
+      role: 'Sprinter : 2 déplacements pour 1 PA · Soigne allié (1 PA)',
       color: '#10b981',
       hp: 3,
       maxHp: 3
@@ -916,8 +916,8 @@
       id: 'geologist',
       name: 'Géologue',
       short: 'GÉ',
-      skillShort: 'Réserve tuile · Creuser (1 PA)',
-      role: 'Échange tuile réserve · Creuse éboulis (1 PA)',
+      skillShort: 'Échange tuile · Creuser (1 PA)',
+      role: 'Échange tuile tirée avec sa réserve · Creuse éboulis (1 PA)',
       color: '#f97316',
       hp: 3,
       maxHp: 3
@@ -957,7 +957,7 @@
       name: 'Ingénieur',
       short: 'IN',
       skillShort: '-1 PV éboulis · Démolir (2 PA, 3/partie)',
-      role: '1 PV sur éboulis · Ouvre passage (3/partie)',
+      role: '1 PV sur éboulis · Démolir déclenche Éboulement (3/partie)',
       color: '#ec4899',
       hp: 3,
       maxHp: 3
@@ -1291,6 +1291,7 @@
       y: 0,
       ap: 2,
       maxAp: 2,
+      sprintRemaining: 0,
       overexerted: false,
       hiddenThisTurn: false,
       actedThisTurn: false,
@@ -1361,7 +1362,7 @@
   }
 
   function isInOverexertWindow(exp) {
-    return Boolean(!directedState && exp && isConscious(exp) && exp.ap <= 0 && !exp.overexerted && !runningState && !placingState);
+    return Boolean(!directedState && exp && isConscious(exp) && exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !exp.overexerted && !runningState && !placingState);
   }
 
   function getRotatedExits(exits, rot) {
@@ -1483,6 +1484,7 @@
       guard.hp = Math.max(0, guard.hp - absorbed);
       if (guard.hp === 0) {
         guard.ap = 0;
+        guard.sprintRemaining = 0;
         setLog(`🛡️ ${guard.name} encaisse pour ${exp.name} et tombe inconscient (0 PV) !`);
       } else {
         setLog(`🛡️ ${guard.name} encaisse ${absorbed} dégât(s) à la place de ${exp.name}.`);
@@ -1494,6 +1496,7 @@
     exp.hp = Math.max(0, exp.hp - finalAmount);
     if (exp.hp === 0) {
       exp.ap = 0;
+      exp.sprintRemaining = 0;
       runningState = null;
       clearMovementModes();
       if (directedState && explorers[directedState.allyIdx] === exp) {
@@ -1515,6 +1518,7 @@
         if (tile && tile.kind === 'exit') return;
         p.hp = 0;
         p.ap = 0;
+        p.sprintRemaining = 0;
         runningState = null;
         clearMovementModes();
         if (directedState && explorers[directedState.allyIdx] === p) {
@@ -1536,6 +1540,7 @@
     if (hit) {
       exp.hp = 0;
       exp.ap = 0;
+      exp.sprintRemaining = 0;
       runningState = null;
       clearMovementModes();
       if (directedState && explorers[directedState.allyIdx] === exp) {
@@ -1730,6 +1735,7 @@
     if (tile.kind === 'exit') {
       exp.escaped = true;
       exp.ap = 0;
+      exp.sprintRemaining = 0;
       runningState = null;
       clearMovementModes();
       if (directedState && explorers[directedState.allyIdx] === exp) {
@@ -1832,6 +1838,31 @@
     return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
+  function canExpAffordStep(exp, check) {
+    if (!check.ok || !exp) return false;
+    const isMedic = exp.id === 'medic' && !directedState;
+    if (isMedic && check.apCost === 1 && !check.isSwim && !check.isCrawl) {
+      return exp.ap >= 1 || (exp.sprintRemaining || 0) >= 1;
+    }
+    return exp.ap >= check.apCost;
+  }
+
+  function consumeStepCostForExplorer(exp, check) {
+    const isMedic = exp.id === 'medic' && !directedState;
+    if (isMedic && check.apCost === 1 && !check.isSwim && !check.isCrawl) {
+      if ((exp.sprintRemaining || 0) > 0) {
+        exp.sprintRemaining -= 1;
+        return { usedSprint: true, remainingSprint: exp.sprintRemaining, apSpent: 0 };
+      }
+      exp.ap -= 1;
+      exp.sprintRemaining = 1;
+      return { usedSprint: false, remainingSprint: 1, apSpent: 1 };
+    }
+    exp.sprintRemaining = 0;
+    exp.ap -= check.apCost;
+    return { usedSprint: false, remainingSprint: 0, apSpent: check.apCost };
+  }
+
   function closeSpecialModal() {
     specialModalOpen = false;
     document.getElementById('special-modal-backdrop').style.display = 'none';
@@ -1912,6 +1943,7 @@
 
   function beginDirectedActionForAlly(leader, ally, allyIdx) {
     leader.ap -= 1;
+    leader.sprintRemaining = 0;
     leader.leaderDirectUsedThisTurn = true;
     directedState = {
       leaderIdx: activeIndex,
@@ -1951,7 +1983,7 @@
       return;
     }
 
-    if (leader && isConscious(leader) && leader.ap > 0) {
+    if (leader && isConscious(leader) && (leader.ap > 0 || (leader.sprintRemaining || 0) > 0)) {
       setLog(`👑 Fin de l'action dirigée de ${ally.name} — au tour du Chef (${leader.ap} PA).`);
       render();
       return;
@@ -2199,6 +2231,30 @@
     render();
   }
 
+  function triggerRubbleSlideEffect(onDone) {
+    enqueueDiceRolls([{
+      title: 'Éboulement déclenché — Jet de dé',
+      description: 'Lancez le dé : chaque case Éboulement affichant ce chiffre subit un éboulement.',
+      onRolled: (_eff, rawVal) => {
+        let triggeredTiles = 0;
+        Object.values(grid).forEach(t => {
+          if (t.kind === 'rubble' && t.dieTarget && t.dieTarget.includes(rawVal)) {
+            triggeredTiles++;
+            t.rubble = true;
+            explorers.forEach(exp => {
+              if (!exp.escaped && !exp.diving && exp.hp > 0 && exp.x === t.x && exp.y === t.y) {
+                damageExplorer(exp, 3, null, 'rubble');
+              }
+            });
+          }
+        });
+        return triggeredTiles > 0
+          ? `${triggeredTiles} case(s) Éboulement déclenchée(s) !`
+          : 'Aucune case Éboulement ne correspond à ce chiffre.';
+      }
+    }], onDone);
+  }
+
   function executeDemolishOnTile(exp, target) {
     const currTile = grid[`${exp.x},${exp.y}`];
     const localDirCurr = (target.dir - currTile.rotation + 4) % 4;
@@ -2210,6 +2266,7 @@
     target.tile.rubble = true;
 
     exp.ap -= 2;
+    exp.sprintRemaining = 0;
     exp.engineerCharges -= 1;
     demolishMode = false;
 
@@ -2219,9 +2276,11 @@
       }
     });
 
-    setLog(`🧨 ${exp.name} démolit la paroi vers ${target.tile.type} (reste ${exp.engineerCharges} charge(s)) !`);
-    advanceIfNoApOrUnconscious();
-    render();
+    setLog(`🧨 ${exp.name} démolit la paroi vers ${target.tile.type} (reste ${exp.engineerCharges} charge(s)) — déclenchement d'un Éboulement !`);
+    triggerRubbleSlideEffect(() => {
+      advanceIfNoApOrUnconscious();
+      render();
+    });
   }
 
   function refreshPlacementSpecialButtons(exp) {
@@ -2258,7 +2317,7 @@
     exp.geologistSwapUsedThisTurn = true;
     placingState.tile = fromReserve;
     placingState.rotation = findInitialValidRotation(fromReserve.exits, placingState.dirIndex);
-    setLog(`🪨 ${exp.name} échange "${currentDrawn.type}" avec sa réserve "${fromReserve.type}".`);
+    setLog(`🪨 ${exp.name} échange "${currentDrawn.type}" avec sa réserve "${fromReserve.type}" (reste en réserve).`);
     render();
   }
 
@@ -2297,6 +2356,7 @@
     const isClimber = exp.id === 'climber';
     const cost = isClimber ? 1 : 2;
     exp.ap -= cost;
+    exp.sprintRemaining = 0;
 
     if (isClimber) {
       if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
@@ -2501,6 +2561,7 @@
     }
 
     exp.ap -= 2;
+    exp.sprintRemaining = 0;
     runningState = { stepsLeft: 3, stepsUsed: 0 };
     setLog(`🏃 ${exp.name} commence à COURIR (-2 PA) : choisissez jusqu'à 3 tuiles reliées (ou Terminer la course).`);
     advanceIfNoApOrUnconscious();
@@ -2580,6 +2641,10 @@
     const drawn = caveDeck.pop();
     const initialRot = findInitialValidRotation(drawn.exits, dirIndex);
 
+    if (exp.id === 'geologist') {
+      exp.geologistSwapUsedThisTurn = false;
+    }
+
     placingState = {
       tile: drawn,
       nx,
@@ -2635,6 +2700,7 @@
     };
     grid[`${nx},${ny}`] = placed;
     spendEffectiveAp(exp, 1);
+    exp.sprintRemaining = 0;
     placingState = null;
 
     const afterDone = () => {
@@ -2673,6 +2739,7 @@
         return;
       }
       exp.ap -= 2;
+      exp.sprintRemaining = 0;
       exp.diving = true;
       exp.x = tx;
       exp.y = ty;
@@ -2717,6 +2784,7 @@
       exp.x = tx;
       exp.y = ty;
       spendEffectiveAp(exp, 1);
+      if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
       setLog(`👑 ${exp.name} se déplace vers ${targObj.type} (action dirigée, 1 PA).`);
       applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
         finishDirectedActionAndReturnToLeader();
@@ -2739,6 +2807,8 @@
         }
         exp.ap -= 2;
       }
+      exp.sprintRemaining = 0;
+      if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
       exp.x = tx;
       exp.y = ty;
       runningState.stepsLeft -= 1;
@@ -2762,7 +2832,7 @@
       return;
     }
 
-    if (exp.ap < check.apCost) {
+    if (!canExpAffordStep(exp, check)) {
       if (isInOverexertWindow(exp)) {
         setLog(`${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur ».`);
       } else if (check.isCrawl) {
@@ -2778,35 +2848,27 @@
     clearMovementModes();
     exp.x = tx;
     exp.y = ty;
-    exp.ap -= check.apCost;
-
-    const afterFirstStep = () => {
-      if (exp.id === 'medic' && isConscious(exp) && exp.ap >= 1) {
-        const secondTile = grid[`${exp.x},${exp.y}`];
-        const canStepAgain = secondTile && [0, 1, 2, 3].some(d2 => {
-          const n2 = grid[`${exp.x + DIRS[d2].dx},${exp.y + DIRS[d2].dy}`];
-          return n2 && getStepCost(secondTile, n2, d2, exp).ok && exp.ap >= getStepCost(secondTile, n2, d2, exp).apCost;
-        });
-        if (canStepAgain) {
-          setLog(`🩺 ${exp.name} se déplace (1/2 cases) : cliquez sur une 2e case reliée ou terminez l'action.`);
-          advanceIfNoApOrUnconscious();
-          render();
-          return;
-        }
-      }
-      advanceIfNoApOrUnconscious();
-      render();
-    };
+    if (exp.id === 'geologist') exp.geologistSwapUsedThisTurn = false;
+    const stepInfo = consumeStepCostForExplorer(exp, check);
 
     if (check.isCrawl) {
       setLog(`🪱 ${exp.name} rampe dans le Boyau (-2 PA).`);
     } else if (check.isSwim) {
       setLog(`🏊 ${exp.name} nage vers ${targObj.type} (-2 PA).`);
+    } else if (exp.id === 'medic') {
+      if (stepInfo.usedSprint) {
+        setLog(`⚡ Sprinter : ${exp.name} effectue son 2e déplacement vers ${targObj.type} (0 PA supplémentaire).`);
+      } else {
+        setLog(`⚡ Sprinter : ${exp.name} se déplace vers ${targObj.type} (-1 PA, 1 déplacement gratuit restant).`);
+      }
     } else {
-      setLog(`${exp.name} se déplace vers ${targObj.type} (-${check.apCost} PA).`);
+      setLog(`${exp.name} se déplace vers ${targObj.type} (-${stepInfo.apSpent} PA).`);
     }
 
-    applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, afterFirstStep);
+    applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
+      advanceIfNoApOrUnconscious();
+      render();
+    });
   }
 
   function useOverexert() {
@@ -2844,10 +2906,11 @@
     const cost = getHealActionCost(actor, target);
     const wasUnconscious = target.hp === 0;
     actor.ap -= cost;
+    actor.sprintRemaining = 0;
     target.hp = Math.min(target.maxHp, target.hp + 1);
     const selfLabel = target.id === actor.id ? 'lui-même' : target.name;
     setLog(wasUnconscious
-      ? `💚 ${actor.name} réanime ${selfLabel} (+1 PV, -${cost} PA) !`
+      ? `💚 ${actor.name} réanime ${selfLabel} (+1 PV, -${cost} PA) — ${target.name} pourra jouer à son tour !`
       : `💚 ${actor.name} soigne ${selfLabel} (+1 PV, -${cost} PA).`);
     advanceIfNoApOrUnconscious();
     render();
@@ -2940,6 +3003,7 @@
     }
 
     exp.ap -= cost;
+    exp.sprintRemaining = 0;
     targetTile.rubble = false;
     setLog(`⛏️ ${exp.name} dégage les éboulis (-${cost} PA).`);
     advanceIfNoApOrUnconscious();
@@ -2957,6 +3021,7 @@
     }
 
     exp.ap -= 2;
+    exp.sprintRemaining = 0;
     const threshold = getSkillSuccessThreshold(exp);
     const bonus = exp.id === 'leader' ? 1 : 0;
     enqueueDiceRolls([{
@@ -2979,9 +3044,24 @@
     });
   }
 
+  function findNextPlayableQueueIndex(fromPos) {
+    for (let pos = fromPos; pos < turnQueue.length; pos++) {
+      const candidate = explorers[turnQueue[pos]];
+      if (!candidate) continue;
+      if (!candidate.escaped && !candidate.diving && candidate.hp > 0) {
+        if (candidate.ap <= 0) {
+          candidate.ap = candidate.maxAp;
+        }
+        return pos;
+      }
+    }
+    return turnQueue.length;
+  }
+
   function completeExplorerTurnAfterOverexert(exp) {
     exp.actedThisTurn = true;
     exp.ap = 0;
+    exp.sprintRemaining = 0;
     directedState = null;
     clearMovementModes();
 
@@ -2990,10 +3070,12 @@
       return;
     }
 
-    queuePos++;
+    const nextPos = findNextPlayableQueueIndex(queuePos + 1);
+    queuePos = nextPos;
     if (queuePos < turnQueue.length) {
       activeIndex = turnQueue[queuePos];
-      setLog(`Au tour de ${explorers[activeIndex].name} (${explorers[activeIndex].ap} PA).`);
+      const nextExp = explorers[activeIndex];
+      setLog(`Au tour de ${nextExp.name} (${nextExp.ap} PA).`);
       render();
     } else {
       runEndOfActionPhaseSequence();
@@ -3050,7 +3132,7 @@
       finishCurrentExplorerTurn();
       return;
     }
-    if (exp.ap <= 0 && !runningState && !placingState) {
+    if (exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !runningState && !placingState) {
       if (!exp.overexerted) {
         setLog(`⚡ ${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur » (Échap).`);
         return;
@@ -3237,6 +3319,7 @@
       exp.hiddenThisTurn = false;
       exp.actedThisTurn = false;
       exp.overexerted = false;
+      exp.sprintRemaining = 0;
       exp.leaderDirectUsedThisTurn = false;
       exp.geologistSwapUsedThisTurn = false;
       if (exp.diving) {
@@ -3276,6 +3359,7 @@
           } else {
             exp.hp = 0;
             exp.ap = 0;
+            exp.sprintRemaining = 0;
             checkEndOfGameConditions();
             return 'Tombe inconscient (0 PV)';
           }
@@ -3509,9 +3593,10 @@
     explorers.forEach((p, idx) => {
       const isCurrent = idx === activeIndex && !gameOver && !directedState;
       const isDirected = Boolean(directedState && idx === directedState.allyIdx && !gameOver);
+      const sprintSuffix = (p.sprintRemaining || 0) > 0 ? ` · Sprint x${p.sprintRemaining}` : '';
       const statusText = p.escaped
         ? 'SORTI'
-        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (isDirected ? 'DIRIGÉ (1 PA)' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA`))));
+        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (isDirected ? 'DIRIGÉ (1 PA)' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA${sprintSuffix}`))));
 
       const card = document.createElement('div');
       card.className = `explorer-card ${isCurrent ? 'active' : ''} ${isDirected ? 'directed' : ''} ${p.actedThisTurn && !isDirected ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''} ${p.diving ? 'diving' : ''}`;
