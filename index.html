@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.15</title>
+  <title>Last Light Below — v1.2.16</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -680,7 +680,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.15</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.16</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -700,7 +700,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.15).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.16).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -862,7 +862,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.15';
+  const APP_VERSION = 'v1.2.16';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -1946,11 +1946,6 @@
     return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
-  function isBonusThirdMoveAvailable(exp, check) {
-    if (!exp || !check.ok || check.apCost !== 1 || check.isSwim || check.isCrawl) return false;
-    return (exp.consecutiveMoves || 0) >= 2 && getEffectiveAp(exp) >= 0;
-  }
-
   function canExpAffordStep(exp, check) {
     if (!check.ok || !exp) return false;
     if (check.apCost === 1 && !check.isSwim && !check.isCrawl) {
@@ -2319,11 +2314,11 @@
       }
       const targets = getDemolishAdjacentTargets(exp);
       if (targets.length === 0) {
-        setLog("Aucune paroi adjacente éligible pour Démolir.");
+        setLog("Aucune cloison adjacente fermée éligible pour Démolir.");
         return;
       }
       demolishMode = true;
-      setLog(`🧨 ${exp.name} : cliquez sur une case adjacente marquée en orange pour ouvrir un passage (-2 PA).`);
+      setLog(`🧨 ${exp.name} : cliquez sur une case adjacente avec cloison fermée (bord orange) pour ouvrir un passage (-2 PA).`);
       render();
       return;
     }
@@ -2337,13 +2332,14 @@
     const currExits = getRotatedExits(currTile.exits, currTile.rotation);
     const res = [];
     for (let d = 0; d < 4; d++) {
-      if (currExits[d] === 0) {
-        const nx = exp.x + DIRS[d].dx;
-        const ny = exp.y + DIRS[d].dy;
-        const nTile = grid[`${nx},${ny}`];
-        if (nTile) {
-          res.push({ x: nx, y: ny, dir: d, tile: nTile });
-        }
+      const nx = exp.x + DIRS[d].dx;
+      const ny = exp.y + DIRS[d].dy;
+      const nTile = grid[`${nx},${ny}`];
+      if (!nTile) continue;
+      const nExits = getRotatedExits(nTile.exits, nTile.rotation);
+      const oppDir = DIRS[d].opp;
+      if (currExits[d] === 0 || nExits[oppDir] === 0) {
+        res.push({ x: nx, y: ny, dir: d, tile: nTile });
       }
     }
     return res;
@@ -2395,7 +2391,7 @@
     exp.engineerCharges -= 1;
     demolishMode = false;
 
-    setLog(`🧨 ${exp.name} démolit la paroi vers ${target.tile.type} (reste ${exp.engineerCharges} charge(s)) — déclenchement d'un Éboulement !`);
+    setLog(`🧨 ${exp.name} ouvre la cloison vers ${target.tile.type} (reste ${exp.engineerCharges} charge(s)) — déclenchement d'un Éboulement !`);
     triggerRubbleSlideEffect(() => {
       advanceIfNoApOrUnconscious();
       render();
@@ -2873,7 +2869,7 @@
       const targets = getDemolishAdjacentTargets(exp);
       const chosen = targets.find(t => t.x === tx && t.y === ty);
       if (!chosen) {
-        setLog("Cliquez sur une case adjacente non reliée (bord orange).");
+        setLog("Cliquez sur une case adjacente avec cloison fermée (bord orange).");
         return;
       }
       executeDemolishOnTile(exp, chosen);
@@ -3084,20 +3080,25 @@
   function getEligibleRubbleClearTargets(exp) {
     const targets = [];
     const curr = grid[`${exp.x},${exp.y}`];
-    if (curr && curr.rubble) {
+    if (!curr) return targets;
+    const currExits = getRotatedExits(curr.exits, curr.rotation);
+
+    if (curr.rubble) {
       targets.push({
         tile: curr,
         label: `${curr.type} (case actuelle ${curr.x},${curr.y})`
       });
     }
     for (let d = 0; d < 4; d++) {
+      if (currExits[d] !== 1) continue;
       const adj = grid[`${exp.x + DIRS[d].dx},${exp.y + DIRS[d].dy}`];
-      if (adj && adj.rubble) {
-        targets.push({
-          tile: adj,
-          label: `${adj.type} — ${DIRS[d].label} (${adj.x},${adj.y})`
-        });
-      }
+      if (!adj || !adj.rubble) continue;
+      const adjExits = getRotatedExits(adj.exits, adj.rotation);
+      if (adjExits[DIRS[d].opp] !== 1) continue;
+      targets.push({
+        tile: adj,
+        label: `${adj.type} — ${DIRS[d].label} (${adj.x},${adj.y})`
+      });
     }
     return targets;
   }
@@ -3125,7 +3126,7 @@
 
     const targets = getEligibleRubbleClearTargets(exp);
     if (targets.length === 0) {
-      setLog("Aucun marqueur Éboulis sur cette tuile ou une tuile adjacente.");
+      setLog("Aucun marqueur Éboulis relié par un passage sur cette tuile ou une tuile adjacente.");
       return;
     }
 
@@ -3137,7 +3138,7 @@
     specialModalOpen = true;
     document.getElementById('special-modal-title').textContent = `Dégager éboulis (${cost} PA)`;
     document.getElementById('special-modal-desc').textContent =
-      'Plusieurs cases avec Éboulis sont accessibles. Choisissez celle à dégager :';
+      'Plusieurs cases reliées avec Éboulis sont accessibles. Choisissez celle à dégager :';
     const list = document.getElementById('special-target-list');
     list.innerHTML = '';
 
