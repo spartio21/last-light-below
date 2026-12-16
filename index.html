@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.13</title>
+  <title>Last Light Below — v1.2.14</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -680,7 +680,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.13</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.14</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -700,7 +700,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.13).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.14).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -867,7 +867,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.13';
+  const APP_VERSION = 'v1.2.14';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -988,7 +988,7 @@
       name: 'Plongeur',
       short: 'PL',
       skillShort: 'Amphibie · Plonger (2 PA)',
-      role: 'Immunisé eau · Plonge entre cases Inondables',
+      role: 'Immunisé eau · Plonge depuis tuile Inondable (2 PA)',
       color: '#2563eb',
       hp: 3,
       maxHp: 3
@@ -1244,7 +1244,7 @@
     const q = [];
     for (let i = 0; i < explorers.length; i++) {
       const idx = (startIdx + i) % explorers.length;
-      if (!explorers[idx].escaped && explorers[idx].hp > 0) {
+      if (!explorers[idx].escaped && (explorers[idx].hp > 0 || explorers[idx].diving)) {
         q.push(idx);
       }
     }
@@ -2114,6 +2114,16 @@
     }
   }
 
+  function canDiverStartDive(exp) {
+    if (!exp || exp.id !== 'diver' || exp.diving || !isConscious(exp)) return false;
+    const currTile = grid[`${exp.x},${exp.y}`];
+    return Boolean(currTile && currTile.kind === 'floodable');
+  }
+
+  function getDiverResurfaceTiles() {
+    return Object.values(grid).filter(t => t.kind === 'floodable');
+  }
+
   function openSpecialAbilityAction() {
     if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
@@ -2218,19 +2228,15 @@
         setLog("Plonger coûte 2 PA.");
         return;
       }
-      const currTile = grid[`${exp.x},${exp.y}`];
-      if (!currTile || currTile.kind !== 'floodable') {
+      if (!canDiverStartDive(exp)) {
         setLog("Vous devez être sur une tuile Inondable pour plonger.");
         return;
       }
-      const otherFloodables = Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === exp.x && t.y === exp.y));
-      if (otherFloodables.length === 0) {
-        setLog("Aucune autre tuile Inondable révélée pour réapparaître.");
-        return;
-      }
-      divingMode = true;
-      setLog(`🤿 ${exp.name} : cliquez sur une autre tuile INONDABLE pour plonger (-2 PA, réapparition au prochain tour).`);
-      render();
+      exp.ap -= 2;
+      exp.sprintRemaining = 0;
+      exp.diving = true;
+      setLog(`🤿 ${exp.name} plonge (-2 PA) et disparaît du plateau : au tour suivant, choisissez une tuile Inondable pour réapparaître.`);
+      finishCurrentExplorerTurn();
       return;
     }
 
@@ -2255,13 +2261,6 @@
     }
 
     setLog(`${exp.name} : ${exp.role}.`);
-  }
-
-  function cancelDiveMode() {
-    if (!divingMode) return;
-    divingMode = false;
-    setLog("Action Plonger annulée.");
-    render();
   }
 
   function getDemolishAdjacentTargets(exp) {
@@ -2773,25 +2772,33 @@
   function handleTileClick(tx, ty) {
     if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     const exp = getActingExplorer();
-    if (!exp || !isConscious(exp)) {
-      setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
+    if (!exp) return;
+
+    if (exp.diving && !directedState) {
+      if (exp.hp <= 0 || exp.escaped) {
+        exp.diving = false;
+        finishCurrentExplorerTurn();
+        return;
+      }
+      const targetTile = grid[`${tx},${ty}`];
+      if (!targetTile || targetTile.kind !== 'floodable') {
+        setLog("Choisissez une tuile INONDABLE révélée pour faire réapparaître le Plongeur.");
+        return;
+      }
+      exp.diving = false;
+      exp.x = tx;
+      exp.y = ty;
+      exp.ap = 0;
+      exp.sprintRemaining = 0;
+      setLog(`🤿 ${exp.name} refait surface sur la tuile Inondable (${tx},${ty}) — seule action du tour.`);
+      applyEnteringTileEffects(exp, targetTile, -1, null, () => {
+        finishCurrentExplorerTurn();
+      });
       return;
     }
 
-    if (divingMode) {
-      const targetTile = grid[`${tx},${ty}`];
-      if (!targetTile || targetTile.kind !== 'floodable' || (tx === exp.x && ty === exp.y)) {
-        setLog("Choisissez une autre tuile INONDABLE révélée.");
-        return;
-      }
-      exp.ap -= 2;
-      exp.sprintRemaining = 0;
-      exp.diving = true;
-      exp.x = tx;
-      exp.y = ty;
-      divingMode = false;
-      setLog(`🤿 ${exp.name} plonge depuis la zone inondable (-2 PA) et réapparaîtra au prochain tour.`);
-      finishCurrentExplorerTurn();
+    if (!isConscious(exp)) {
+      setLog("Ce n'est pas le tour de ce spéléologue ou il est inconscient.");
       return;
     }
 
@@ -3138,7 +3145,7 @@
     for (let pos = fromPos; pos < turnQueue.length; pos++) {
       const candidate = explorers[turnQueue[pos]];
       if (!candidate) continue;
-      if (!candidate.escaped && !candidate.diving && candidate.hp > 0) {
+      if (!candidate.escaped && (candidate.hp > 0 || candidate.diving)) {
         if (candidate.ap <= 0) {
           candidate.ap = candidate.maxAp;
         }
@@ -3146,6 +3153,20 @@
       }
     }
     return turnQueue.length;
+  }
+
+  function announceCurrentExplorerTurn(exp) {
+    if (exp.diving && exp.hp > 0) {
+      const floodTiles = getDiverResurfaceTiles();
+      if (floodTiles.length > 0) {
+        setLog(`🤿 Tour de ${exp.name} (en plongée) : cliquez sur une tuile Inondable pour réapparaître (seule action du tour).`);
+        return;
+      }
+      exp.diving = false;
+      setLog(`🤿 Aucune tuile Inondable disponible : ${exp.name} réapparaît en (${exp.x},${exp.y}) (${exp.ap} PA).`);
+      return;
+    }
+    setLog(`Au tour de ${exp.name} (${exp.ap} PA).`);
   }
 
   function completeExplorerTurnAfterOverexert(exp) {
@@ -3164,8 +3185,7 @@
     queuePos = nextPos;
     if (queuePos < turnQueue.length) {
       activeIndex = turnQueue[queuePos];
-      const nextExp = explorers[activeIndex];
-      setLog(`Au tour de ${nextExp.name} (${nextExp.ap} PA).`);
+      announceCurrentExplorerTurn(explorers[activeIndex]);
       render();
     } else {
       runEndOfActionPhaseSequence();
@@ -3411,18 +3431,14 @@
       exp.overexerted = false;
       exp.sprintRemaining = 0;
       exp.leaderDirectUsedThisTurn = false;
-      if (exp.diving) {
-        exp.diving = false;
-        setLog(`🤿 ${exp.name} refait surface sur la tuile Inondable (${exp.x},${exp.y}) !`);
-      }
-      exp.ap = (!exp.escaped && !exp.diving && exp.hp > 0) ? exp.maxAp : 0;
+      exp.ap = (!exp.escaped && exp.hp > 0) ? exp.maxAp : 0;
     });
 
     turnQueue = buildTurnQueue(firstExplorerIndex);
     queuePos = 0;
     if (turnQueue.length > 0) {
       activeIndex = turnQueue[0];
-      setLog(`Tour ${turn} — Au tour de ${explorers[activeIndex].name} (${explorers[activeIndex].ap} PA).`);
+      announceCurrentExplorerTurn(explorers[activeIndex]);
     } else {
       checkEndOfGameConditions();
     }
@@ -3567,8 +3583,9 @@
 
     const activeExp = getActiveExplorer();
     const actingExp = getActingExplorer();
+    const isDiverSurfacingTurn = Boolean(!gameOver && !directedState && actingExp && actingExp.diving && actingExp.hp > 0 && !actingExp.escaped);
     const effectiveAp = getEffectiveAp(actingExp);
-    const canAct = !gameOver && !placingState && !runningState && !swimmingMode && !crawlingMode && !divingMode && !demolishMode && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp);
+    const canAct = !gameOver && !isDiverSurfacingTurn && !placingState && !runningState && !swimmingMode && !crawlingMode && !demolishMode && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp);
     const overexertWindow = canAct && isInOverexertWindow(actingExp);
 
     const runTargets = (!gameOver && runningState && actingExp && isConscious(actingExp))
@@ -3583,8 +3600,8 @@
       ? new Set(getValidAdjacentCrawlTiles(actingExp).map(t => `${t.x},${t.y}`))
       : new Set();
 
-    const diveTargets = (!gameOver && divingMode && actingExp && isConscious(actingExp))
-      ? new Set(Object.values(grid).filter(t => t.kind === 'floodable' && !(t.x === actingExp.x && t.y === actingExp.y)).map(t => `${t.x},${t.y}`))
+    const diveTargets = isDiverSurfacingTurn
+      ? new Set(getDiverResurfaceTiles().map(t => `${t.x},${t.y}`))
       : new Set();
 
     const demolishTargets = (!gameOver && demolishMode && actingExp && isConscious(actingExp))
@@ -3717,14 +3734,14 @@
     document.getElementById('horror-count').textContent = horrors.length;
     document.getElementById('danger-count').textContent = dangerDeck.length;
 
-    const inSpecialMode = swimmingMode || crawlingMode || divingMode || demolishMode;
-    document.getElementById('directed-controls').style.display = (directedState && !placingState && !inSpecialMode) ? 'flex' : 'none';
-    document.getElementById('normal-controls').style.display = (!directedState && !placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
+    const inSpecialMode = swimmingMode || crawlingMode || demolishMode;
+    document.getElementById('directed-controls').style.display = (!isDiverSurfacingTurn && directedState && !placingState && !inSpecialMode) ? 'flex' : 'none';
+    document.getElementById('normal-controls').style.display = (!isDiverSurfacingTurn && !directedState && !placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
     document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
     document.getElementById('swim-controls').style.display = swimmingMode ? 'flex' : 'none';
     document.getElementById('crawl-controls').style.display = crawlingMode ? 'flex' : 'none';
-    document.getElementById('dive-controls').style.display = divingMode ? 'flex' : 'none';
+    document.getElementById('dive-controls').style.display = 'none';
     document.getElementById('demolish-controls').style.display = demolishMode ? 'flex' : 'none';
 
     refreshPlacementSpecialButtons(actingExp);
@@ -3766,9 +3783,7 @@
         canUseSpecialBtn = actingExp.ap >= 1 && getEligibleGuardRepelTargets(actingExp).length > 0;
       } else if (actingExp.id === 'diver') {
         specialLabel = 'Plonger (2 PA)';
-        const currT = grid[`${actingExp.x},${actingExp.y}`];
-        const hasOtherF = Object.values(grid).some(t => t.kind === 'floodable' && !(t.x === actingExp.x && t.y === actingExp.y));
-        canUseSpecialBtn = actingExp.ap >= 2 && currT && currT.kind === 'floodable' && hasOtherF;
+        canUseSpecialBtn = actingExp.ap >= 2 && canDiverStartDive(actingExp);
       } else if (actingExp.id === 'engineer') {
         specialLabel = `Démolir (${actingExp.engineerCharges}/3 · 2 PA)`;
         canUseSpecialBtn = actingExp.ap >= 2 && actingExp.engineerCharges > 0 && getDemolishAdjacentTargets(actingExp).length > 0;
@@ -3908,10 +3923,11 @@
     if (e.key === 'Escape') {
       if (swimmingMode) { cancelSwimMode(); return; }
       if (crawlingMode) { cancelCrawlMode(); return; }
-      if (divingMode) { cancelDiveMode(); return; }
       if (demolishMode) { cancelDemolishMode(); return; }
       if (directedState && !placingState) { cancelDirectedAction(); return; }
-      if (!gameOver && !placingState && !runningState && !directedState) {
+      const acting = getActingExplorer();
+      const diverMustSurface = Boolean(!directedState && acting && acting.diving && acting.hp > 0 && !acting.escaped);
+      if (!gameOver && !diverMustSurface && !placingState && !runningState && !directedState) {
         e.preventDefault();
         finishCurrentExplorerTurn();
       }
