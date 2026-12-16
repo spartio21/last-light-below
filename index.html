@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Last Light Below — v1.2.14</title>
+  <title>Last Light Below — v1.2.15</title>
   <style>
     :root {
       --bg: #0b0d10;
@@ -220,9 +220,9 @@
       border-radius: 6px;
       cursor: pointer;
     }
-    .tile.run-target {
-      border: 2px solid #38bdf8;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+    .tile.move-target {
+      border: 2px solid #34d399;
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.55);
     }
     .tile.swim-target {
       border: 2px solid #3b82f6;
@@ -622,8 +622,8 @@
     button:hover { background: #323b4a; }
     button.primary { background: var(--accent); color: #000; border-color: var(--accent); }
     button.primary:hover { background: #fbbf24; }
-    button.run { background: #0369a1; border-color: #38bdf8; color: #fff; }
-    button.run:hover { background: #0284c7; }
+    button.exit-btn { background: #15803d; border-color: #4ade80; color: #fff; }
+    button.exit-btn:hover { background: #16a34a; }
     button.swim { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
     button.swim:hover { background: #2563eb; }
     button.crawl { background: #6b21a8; border-color: #c084fc; color: #fff; }
@@ -680,7 +680,7 @@
 
 <header>
   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.14</span></div>
+    <div class="brand-title">Last Light Below <span class="version-pill">v1.2.15</span></div>
     <div class="stats">
       <div class="badge">Tour : <span id="turn-count">1</span></div>
       <div class="badge">Joueur : <span id="active-name">-</span></div>
@@ -700,7 +700,7 @@
 
 <div id="team-bar"></div>
 
-<div id="log">Bienvenue dans Last Light Below (v1.2.14).</div>
+<div id="log">Bienvenue dans Last Light Below (v1.2.15).</div>
 <div id="danger-banner"></div>
 
 <div id="viewport">
@@ -828,11 +828,11 @@
 
 <footer>
   <div class="controls" id="normal-controls">
+    <button id="btn-exit-cave" class="exit-btn" style="display:none;" onclick="useExitCaveAction()">Sortir par la sortie</button>
     <button id="btn-special" class="special" onclick="openSpecialAbilityAction()">Capacité spéciale</button>
     <button id="btn-rope" class="rope" onclick="openRopeAction()">Poser corde (2 PA)</button>
     <button id="btn-crawl" class="crawl" onclick="startCrawlMode()">Ramper (2 PA)</button>
     <button id="btn-swim" class="swim" onclick="startSwimMode()">Nager (2 PA)</button>
-    <button id="btn-run" class="run" onclick="startRunAction()">Courir (2 PA · max 3)</button>
     <button id="btn-overexert" class="warn" onclick="useOverexert()">Se dépasser (+1 PA)</button>
     <button id="btn-heal" class="heal" onclick="openHealAction()">Soigner (2 PA)</button>
     <button id="btn-clear" onclick="clearRubbleAction()">Dégager éboulis (2 PA)</button>
@@ -840,6 +840,7 @@
     <button id="btn-end-turn" class="primary" onclick="finishCurrentExplorerTurn()">Fin du tour joueur (Échap)</button>
   </div>
   <div class="controls" id="directed-controls" style="display:none;">
+    <button id="btn-directed-sprint" class="special" style="display:none;" onclick="startDirectedMedicSprint()">Sprinter (2 dépl. / 1 PA)</button>
     <button id="btn-directed-special" class="special" style="display:none;" onclick="openDirectedAllySpecialAction()">Capacité active (1 PA)</button>
     <button onclick="cancelDirectedAction()">Annuler l'action dirigée</button>
   </div>
@@ -849,17 +850,11 @@
     <button id="btn-rotate-placing" onclick="rotatePlacingTile()">Pivoter 90° (R)</button>
     <button class="primary" id="btn-confirm-placing" onclick="confirmPlacingTile()">Valider la pose (Entrée)</button>
   </div>
-  <div class="controls" id="run-controls" style="display:none;">
-    <button class="primary" onclick="stopRunAction()">Terminer la course</button>
-  </div>
   <div class="controls" id="swim-controls" style="display:none;">
     <button onclick="cancelSwimMode()">Annuler Nager</button>
   </div>
   <div class="controls" id="crawl-controls" style="display:none;">
     <button onclick="cancelCrawlMode()">Annuler Ramper</button>
-  </div>
-  <div class="controls" id="dive-controls" style="display:none;">
-    <button onclick="cancelDiveMode()">Annuler Plonger</button>
   </div>
   <div class="controls" id="demolish-controls" style="display:none;">
     <button onclick="cancelDemolishMode()">Annuler Démolir</button>
@@ -867,7 +862,7 @@
 </footer>
 
 <script>
-  const APP_VERSION = 'v1.2.14';
+  const APP_VERSION = 'v1.2.15';
   const TILE_SIZE = 90;
   // 0 = Haut, 1 = Droite, 2 = Bas, 3 = Gauche
   const DIRS = [
@@ -1043,10 +1038,8 @@
   let gameOver = false;
   let pendingSlot = null;
   let placingState = null;
-  let runningState = null;
   let swimmingMode = false;
   let crawlingMode = false;
-  let divingMode = false;
   let demolishMode = false;
   let healModalOpen = false;
   let ropeModalOpen = false;
@@ -1081,7 +1074,6 @@
   function clearMovementModes() {
     swimmingMode = false;
     crawlingMode = false;
-    divingMode = false;
     demolishMode = false;
   }
 
@@ -1105,6 +1097,23 @@
       return;
     }
     exp.ap = Math.max(0, exp.ap - amount);
+  }
+
+  function getEffectiveSprintRemaining(exp) {
+    if (!exp) return 0;
+    if (directedState && explorers[directedState.allyIdx] === exp) {
+      return directedState.directedSprintRemaining || 0;
+    }
+    return exp.sprintRemaining || 0;
+  }
+
+  function setEffectiveSprintRemaining(exp, val) {
+    if (!exp) return;
+    if (directedState && explorers[directedState.allyIdx] === exp) {
+      directedState.directedSprintRemaining = Math.max(0, val);
+      return;
+    }
+    exp.sprintRemaining = Math.max(0, val);
   }
 
   function getSkillSuccessThreshold(exp) {
@@ -1289,7 +1298,7 @@
     const exitTile = {
       type: 'Sortie',
       kind: 'exit',
-      exits: [1, 1, 1, 1],
+      exits: [1, 0, 0, 0],
       color: '#ca8a04',
       label: 'SORTIE',
       dieTarget: null
@@ -1343,6 +1352,7 @@
       ap: 2,
       maxAp: 2,
       sprintRemaining: 0,
+      consecutiveMoves: 0,
       overexerted: false,
       hiddenThisTurn: false,
       actedThisTurn: false,
@@ -1367,10 +1377,8 @@
     gameOver = false;
     pendingSlot = null;
     placingState = null;
-    runningState = null;
     swimmingMode = false;
     crawlingMode = false;
-    divingMode = false;
     demolishMode = false;
     healModalOpen = false;
     ropeModalOpen = false;
@@ -1412,7 +1420,7 @@
   }
 
   function isInOverexertWindow(exp) {
-    return Boolean(!directedState && exp && isConscious(exp) && exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !exp.overexerted && !runningState && !placingState);
+    return Boolean(!directedState && exp && isConscious(exp) && exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !exp.overexerted && !placingState);
   }
 
   function getRotatedExits(exits, rot) {
@@ -1570,6 +1578,7 @@
       if (guard.hp === 0) {
         guard.ap = 0;
         guard.sprintRemaining = 0;
+        guard.consecutiveMoves = 0;
         setLog(`🛡️ ${guard.name} encaisse pour ${exp.name} et tombe inconscient (0 PV) !`);
       } else {
         setLog(`🛡️ ${guard.name} encaisse ${absorbed} dégât(s) à la place de ${exp.name}.`);
@@ -1582,7 +1591,7 @@
     if (exp.hp === 0) {
       exp.ap = 0;
       exp.sprintRemaining = 0;
-      runningState = null;
+      exp.consecutiveMoves = 0;
       clearMovementModes();
       if (directedState && explorers[directedState.allyIdx] === exp) {
         directedState = null;
@@ -1604,7 +1613,7 @@
         p.hp = 0;
         p.ap = 0;
         p.sprintRemaining = 0;
-        runningState = null;
+        p.consecutiveMoves = 0;
         clearMovementModes();
         if (directedState && explorers[directedState.allyIdx] === p) {
           directedState = null;
@@ -1626,7 +1635,7 @@
       exp.hp = 0;
       exp.ap = 0;
       exp.sprintRemaining = 0;
-      runningState = null;
+      exp.consecutiveMoves = 0;
       clearMovementModes();
       if (directedState && explorers[directedState.allyIdx] === exp) {
         directedState = null;
@@ -1642,24 +1651,47 @@
     const remainingInCave = explorers.filter(e => !e.escaped);
     if (remainingInCave.length === 0) {
       gameOver = true;
-      runningState = null;
       directedState = null;
       clearMovementModes();
       const unconsciousCount = explorers.filter(e => e.hp === 0).length;
-      setLog(`🏆 Victoire ! Tous les spéléologues ont atteint la Sortie (${unconsciousCount} inconscient(s)).`);
+      setLog(`🏆 Victoire ! Tous les spéléologues sont sortis (${unconsciousCount} inconscient(s)).`);
       return true;
     }
 
     const consciousOrDiving = remainingInCave.filter(e => e.hp > 0 || e.diving);
     if (consciousOrDiving.length === 0) {
       gameOver = true;
-      runningState = null;
       directedState = null;
       clearMovementModes();
       setLog("💀 Plus aucun spéléologue conscient dans la caverne. Partie terminée.");
       return true;
     }
     return false;
+  }
+
+  function canUseExitCaveAction(exp) {
+    if (!exp || exp.escaped || exp.diving || exp.hp <= 0) return false;
+    const tile = grid[`${exp.x},${exp.y}`];
+    return Boolean(tile && tile.kind === 'exit');
+  }
+
+  function useExitCaveAction() {
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
+    clearMovementModes();
+    const exp = getActingExplorer();
+    if (!canUseExitCaveAction(exp)) return;
+
+    exp.escaped = true;
+    exp.ap = 0;
+    exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
+    setLog(`✨ ${exp.name} emprunte la SORTIE et quitte la caverne !`);
+    checkEndOfGameConditions();
+    if (!gameOver) {
+      finishCurrentExplorerTurn();
+    } else {
+      render();
+    }
   }
 
   function getDangerMeta(card) {
@@ -1818,16 +1850,7 @@
     registerTileTraversal(tile, moveDir, enteredFromDir);
 
     if (tile.kind === 'exit') {
-      exp.escaped = true;
-      exp.ap = 0;
-      exp.sprintRemaining = 0;
-      runningState = null;
-      clearMovementModes();
-      if (directedState && explorers[directedState.allyIdx] === exp) {
-        directedState = null;
-      }
-      setLog(`✨ ${exp.name} atteint la SORTIE !`);
-      checkEndOfGameConditions();
+      setLog(`🚪 ${exp.name} atteint la SORTIE (utilisez « Sortir par la sortie » pour quitter ou restez pour aider l'équipe).`);
       if (afterEffects) afterEffects();
       return;
     }
@@ -1923,29 +1946,51 @@
     return { ok: true, apCost: 1, isSwim: false, isCrawl: false };
   }
 
+  function isBonusThirdMoveAvailable(exp, check) {
+    if (!exp || !check.ok || check.apCost !== 1 || check.isSwim || check.isCrawl) return false;
+    return (exp.consecutiveMoves || 0) >= 2 && getEffectiveAp(exp) >= 0;
+  }
+
   function canExpAffordStep(exp, check) {
     if (!check.ok || !exp) return false;
-    const isMedic = exp.id === 'medic' && !directedState;
-    if (isMedic && check.apCost === 1 && !check.isSwim && !check.isCrawl) {
-      return exp.ap >= 1 || (exp.sprintRemaining || 0) >= 1;
+    if (check.apCost === 1 && !check.isSwim && !check.isCrawl) {
+      if (getEffectiveSprintRemaining(exp) >= 1) return true;
+      if ((exp.consecutiveMoves || 0) >= 2) return true;
+      return getEffectiveAp(exp) >= 1;
     }
-    return exp.ap >= check.apCost;
+    return getEffectiveAp(exp) >= check.apCost;
   }
 
   function consumeStepCostForExplorer(exp, check) {
-    const isMedic = exp.id === 'medic' && !directedState;
-    if (isMedic && check.apCost === 1 && !check.isSwim && !check.isCrawl) {
-      if ((exp.sprintRemaining || 0) > 0) {
-        exp.sprintRemaining -= 1;
-        return { usedSprint: true, remainingSprint: exp.sprintRemaining, apSpent: 0 };
+    const isStandardSingleStep = check.apCost === 1 && !check.isSwim && !check.isCrawl;
+
+    if (isStandardSingleStep) {
+      const sprintRem = getEffectiveSprintRemaining(exp);
+      if (sprintRem > 0) {
+        setEffectiveSprintRemaining(exp, sprintRem - 1);
+        exp.consecutiveMoves = 0;
+        return { usedSprint: true, usedBonusMove: false, remainingSprint: sprintRem - 1, apSpent: 0 };
       }
-      exp.ap -= 1;
-      exp.sprintRemaining = 1;
-      return { usedSprint: false, remainingSprint: 1, apSpent: 1 };
+
+      if ((exp.consecutiveMoves || 0) >= 2) {
+        exp.consecutiveMoves = 0;
+        return { usedSprint: false, usedBonusMove: true, remainingSprint: 0, apSpent: 0 };
+      }
+
+      spendEffectiveAp(exp, 1);
+      exp.consecutiveMoves = (exp.consecutiveMoves || 0) + 1;
+
+      if (exp.id === 'medic') {
+        setEffectiveSprintRemaining(exp, 1);
+        return { usedSprint: false, usedBonusMove: false, remainingSprint: 1, apSpent: 1 };
+      }
+      return { usedSprint: false, usedBonusMove: false, remainingSprint: 0, apSpent: 1 };
     }
-    exp.sprintRemaining = 0;
-    exp.ap -= check.apCost;
-    return { usedSprint: false, remainingSprint: 0, apSpent: check.apCost };
+
+    setEffectiveSprintRemaining(exp, 0);
+    exp.consecutiveMoves = 0;
+    spendEffectiveAp(exp, check.apCost);
+    return { usedSprint: false, usedBonusMove: false, remainingSprint: 0, apSpent: check.apCost };
   }
 
   function closeSpecialModal() {
@@ -2016,14 +2061,30 @@
   function beginDirectedActionForAlly(leader, ally, allyIdx) {
     leader.ap -= 1;
     leader.sprintRemaining = 0;
+    leader.consecutiveMoves = 0;
     leader.leaderDirectUsedThisTurn = true;
     directedState = {
       leaderIdx: activeIndex,
       allyIdx,
-      directedAp: 1
+      directedAp: 1,
+      directedSprintRemaining: 0
     };
     const turnTag = ally.actedThisTurn ? ' (avait déjà joué ce tour)' : '';
-    setLog(`👑 ${leader.name} dirige ${ally.name}${turnTag} : effectuez 1 action (1 PA dirigé — déplacer, explorer/découvrir ou capacité active).`);
+    setLog(`👑 ${leader.name} dirige ${ally.name}${turnTag} : effectuez 1 action (1 PA dirigé).`);
+    render();
+  }
+
+  function startDirectedMedicSprint() {
+    if (!directedState || gameOver || placingState || isModalOrAnimationBlocking()) return;
+    const ally = explorers[directedState.allyIdx];
+    if (!ally || ally.id !== 'medic' || directedState.directedAp < 1) return;
+    if (getEffectiveSprintRemaining(ally) > 0) {
+      setLog("Sprinter est déjà activé pour ce PA dirigé : choisissez une tuile adjacente.");
+      return;
+    }
+    directedState.directedAp -= 1;
+    directedState.directedSprintRemaining = 2;
+    setLog(`⚡ Sprinter activé sur ${ally.name} (1 PA dirigé) : effectuez jusqu'à 2 déplacements normaux.`);
     render();
   }
 
@@ -2031,7 +2092,8 @@
     if (!directedState) return;
     const leader = explorers[directedState.leaderIdx];
     const ally = explorers[directedState.allyIdx];
-    if (directedState.directedAp === 1 && leader) {
+    const unspent = directedState.directedAp === 1 && (directedState.directedSprintRemaining || 0) === 0;
+    if (unspent && leader) {
       leader.ap += 1;
       leader.leaderDirectUsedThisTurn = false;
     }
@@ -2045,6 +2107,10 @@
 
   function finishDirectedActionAndReturnToLeader() {
     if (!directedState) return;
+    if ((directedState.directedSprintRemaining || 0) > 0) {
+      render();
+      return;
+    }
     const leader = explorers[directedState.leaderIdx];
     const ally = explorers[directedState.allyIdx];
     directedState = null;
@@ -2125,7 +2191,7 @@
   }
 
   function openSpecialAbilityAction() {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -2199,6 +2265,7 @@
         btn.onclick = () => {
           closeSpecialModal();
           spendEffectiveAp(exp, 1);
+          exp.consecutiveMoves = 0;
           const currentIdx = horrors.indexOf(item.horror);
           if (currentIdx !== -1) horrors.splice(currentIdx, 1);
           setLog(`🛡️ ${exp.name} repousse et retire l'Horreur du plateau (-1 PA).`);
@@ -2234,6 +2301,7 @@
       }
       exp.ap -= 2;
       exp.sprintRemaining = 0;
+      exp.consecutiveMoves = 0;
       exp.diving = true;
       setLog(`🤿 ${exp.name} plonge (-2 PA) et disparaît du plateau : au tour suivant, choisissez une tuile Inondable pour réapparaître.`);
       finishCurrentExplorerTurn();
@@ -2323,6 +2391,7 @@
 
     exp.ap -= 2;
     exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
     exp.engineerCharges -= 1;
     demolishMode = false;
 
@@ -2406,6 +2475,7 @@
     const cost = isClimber ? 1 : 2;
     exp.ap -= cost;
     exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
 
     if (isClimber) {
       if (!target.tile.ropes) target.tile.ropes = [false, false, false, false];
@@ -2440,7 +2510,7 @@
   }
 
   function openRopeAction() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -2490,21 +2560,52 @@
     render();
   }
 
-  function getValidAdjacentRunTiles(exp) {
+  function getAdjacentMoveHighlightMap(exp) {
+    const map = new Map();
+    if (!exp || !isConscious(exp) || gameOver) return map;
     const currTile = grid[`${exp.x},${exp.y}`];
-    if (!currTile) return [];
-    const res = [];
+    if (!currTile) return map;
+
+    if (directedState && explorers[directedState.allyIdx] === exp) {
+      const hasDirectedSprint = getEffectiveSprintRemaining(exp) > 0;
+      const hasDirectedAp = getEffectiveAp(exp) >= 1;
+      if (!hasDirectedSprint && !hasDirectedAp) return map;
+
+      for (let d = 0; d < 4; d++) {
+        const nx = exp.x + DIRS[d].dx;
+        const ny = exp.y + DIRS[d].dy;
+        const nTile = grid[`${nx},${ny}`];
+        if (!nTile) continue;
+        const check = getStepCost(currTile, nTile, d, exp);
+        if (!check.ok) continue;
+
+        if (hasDirectedSprint) {
+          if (check.apCost === 1 && !check.isSwim && !check.isCrawl) {
+            map.set(`${nx},${ny}`, 'move-target');
+          }
+        } else if (check.apCost === 1) {
+          if (check.isSwim) map.set(`${nx},${ny}`, 'swim-target');
+          else if (check.isCrawl) map.set(`${nx},${ny}`, 'crawl-target');
+          else map.set(`${nx},${ny}`, 'move-target');
+        }
+      }
+      return map;
+    }
+
     for (let d = 0; d < 4; d++) {
       const nx = exp.x + DIRS[d].dx;
       const ny = exp.y + DIRS[d].dy;
       const nTile = grid[`${nx},${ny}`];
       if (!nTile) continue;
       const check = getStepCost(currTile, nTile, d, exp);
-      if (!check.ok) continue;
-      if ((check.isSwim || check.isCrawl) && exp.ap < 2) continue;
-      res.push({ x: nx, y: ny, tile: nTile, isSwim: check.isSwim, isCrawl: check.isCrawl });
+      if (!check.ok || !canExpAffordStep(exp, check)) continue;
+
+      if (check.isCrawl) map.set(`${nx},${ny}`, 'crawl-target');
+      else if (check.isSwim) map.set(`${nx},${ny}`, 'swim-target');
+      else map.set(`${nx},${ny}`, 'move-target');
     }
-    return res;
+
+    return map;
   }
 
   function getValidAdjacentSwimTiles(exp) {
@@ -2517,7 +2618,7 @@
       const nTile = grid[`${nx},${ny}`];
       if (!nTile || !nTile.flooded || nTile.kind === 'tight') continue;
       const check = getStepCost(currTile, nTile, d, exp);
-      if (check.ok) {
+      if (check.ok && canExpAffordStep(exp, check)) {
         res.push({ x: nx, y: ny, tile: nTile });
       }
     }
@@ -2534,7 +2635,7 @@
       const nTile = grid[`${nx},${ny}`];
       if (!nTile || nTile.kind !== 'tight') continue;
       const check = getStepCost(currTile, nTile, d, exp);
-      if (check.ok) {
+      if (check.ok && canExpAffordStep(exp, check)) {
         res.push({ x: nx, y: ny, tile: nTile });
       }
     }
@@ -2542,7 +2643,7 @@
   }
 
   function startCrawlMode() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -2568,7 +2669,7 @@
   }
 
   function startSwimMode() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
     if (exp.ap < 2) {
@@ -2593,44 +2694,8 @@
     render();
   }
 
-  function startRunAction() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
-    clearMovementModes();
-    const exp = getActingExplorer();
-    if (!exp || !isConscious(exp)) return;
-    if (exp.ap < 2) {
-      setLog("Courir coûte 2 PA.");
-      return;
-    }
-
-    const adj = getValidAdjacentRunTiles(exp);
-    if (adj.length === 0) {
-      setLog("Aucune tuile adjacente reliée et franchissable pour courir.");
-      return;
-    }
-
-    exp.ap -= 2;
-    exp.sprintRemaining = 0;
-    runningState = { stepsLeft: 3, stepsUsed: 0 };
-    setLog(`🏃 ${exp.name} commence à COURIR (-2 PA) : choisissez jusqu'à 3 tuiles reliées (ou Terminer la course).`);
-    advanceIfNoApOrUnconscious();
-    render();
-  }
-
-  function stopRunAction() {
-    if (!runningState) return;
-    const exp = getActingExplorer();
-    const used = runningState.stepsUsed;
-    runningState = null;
-    if (exp) {
-      setLog(`🏃 ${exp.name} termine sa course après ${used} tuile(s).`);
-    }
-    advanceIfNoApOrUnconscious();
-    render();
-  }
-
   function openActionModalForSlot(nx, ny) {
-    if (gameOver || placingState || runningState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -2745,7 +2810,8 @@
     };
     grid[`${nx},${ny}`] = placed;
     spendEffectiveAp(exp, 1);
-    exp.sprintRemaining = 0;
+    setEffectiveSprintRemaining(exp, 0);
+    exp.consecutiveMoves = 0;
     placingState = null;
 
     const afterDone = () => {
@@ -2790,6 +2856,7 @@
       exp.y = ty;
       exp.ap = 0;
       exp.sprintRemaining = 0;
+      exp.consecutiveMoves = 0;
       setLog(`🤿 ${exp.name} refait surface sur la tuile Inondable (${tx},${ty}) — seule action du tour.`);
       applyEnteringTileEffects(exp, targetTile, -1, null, () => {
         finishCurrentExplorerTurn();
@@ -2830,6 +2897,24 @@
     const enteredFromDir = DIRS[dirIndex].opp;
 
     if (directedState) {
+      const dirSprint = getEffectiveSprintRemaining(exp);
+      if (dirSprint > 0) {
+        if (check.apCost !== 1 || check.isSwim || check.isCrawl) {
+          setLog("Sprinter dirigé permet uniquement un déplacement normal (1 case).");
+          return;
+        }
+        exp.x = tx;
+        exp.y = ty;
+        setEffectiveSprintRemaining(exp, dirSprint - 1);
+        const rem = getEffectiveSprintRemaining(exp);
+        setLog(`⚡ Sprinter dirigé : ${exp.name} se déplace vers ${targObj.type} (${rem > 0 ? '1 déplacement restant' : 'fin du sprint'}).`);
+        applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
+          finishDirectedActionAndReturnToLeader();
+          render();
+        });
+        return;
+      }
+
       if (check.apCost !== 1 || getEffectiveAp(exp) < 1) {
         setLog("L'action dirigée du Chef permet uniquement une action de 1 PA.");
         return;
@@ -2837,47 +2922,14 @@
       exp.x = tx;
       exp.y = ty;
       spendEffectiveAp(exp, 1);
-      setLog(`👑 ${exp.name} se déplace vers ${targObj.type} (action dirigée, 1 PA).`);
+      if (exp.id === 'medic' && !check.isSwim && !check.isCrawl) {
+        setEffectiveSprintRemaining(exp, 1);
+        setLog(`⚡ Sprinter dirigé : ${exp.name} se déplace vers ${targObj.type} (1 déplacement Sprinter restant sur ce PA).`);
+      } else {
+        setLog(`👑 ${exp.name} se déplace vers ${targObj.type} (action dirigée, 1 PA).`);
+      }
       applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
         finishDirectedActionAndReturnToLeader();
-        render();
-      });
-      return;
-    }
-
-    if (runningState) {
-      if (check.isSwim) {
-        if (exp.ap < 2) {
-          setLog("Case inondée : il faut au moins 2 PA restants pour nager en courant.");
-          return;
-        }
-        exp.ap -= 2;
-      } else if (check.isCrawl) {
-        if (exp.ap < 2) {
-          setLog("Boyau : il faut au moins 2 PA restants pour ramper en courant.");
-          return;
-        }
-        exp.ap -= 2;
-      }
-      exp.sprintRemaining = 0;
-      exp.x = tx;
-      exp.y = ty;
-      runningState.stepsLeft -= 1;
-      runningState.stepsUsed += 1;
-      if (check.isSwim) {
-        setLog(`🏊 ${exp.name} nage vers ${targObj.type} en courant (-2 PA, ${runningState.stepsUsed}/3).`);
-      } else if (check.isCrawl) {
-        setLog(`🪱 ${exp.name} rampe dans le Boyau en courant (-2 PA, ${runningState.stepsUsed}/3).`);
-      } else {
-        setLog(`🏃 ${exp.name} court vers ${targObj.type} (${runningState.stepsUsed}/3 tuiles).`);
-      }
-      applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
-        if (runningState && (!isConscious(exp) || runningState.stepsLeft <= 0)) {
-          const total = runningState.stepsUsed;
-          runningState = null;
-          setLog(`🏃 ${exp.name} a traversé ${total} tuile(s) en courant.`);
-        }
-        advanceIfNoApOrUnconscious();
         render();
       });
       return;
@@ -2905,6 +2957,8 @@
       setLog(`🪱 ${exp.name} rampe dans le Boyau (-2 PA).`);
     } else if (check.isSwim) {
       setLog(`🏊 ${exp.name} nage vers ${targObj.type} (-2 PA).`);
+    } else if (stepInfo.usedBonusMove) {
+      setLog(`🏃 ${exp.name} effectue son 3e déplacement consécutif sans coût supplémentaire !`);
     } else if (exp.id === 'medic') {
       if (stepInfo.usedSprint) {
         setLog(`⚡ Sprinter : ${exp.name} effectue son 2e déplacement vers ${targObj.type} (0 PA supplémentaire).`);
@@ -2912,7 +2966,8 @@
         setLog(`⚡ Sprinter : ${exp.name} se déplace vers ${targObj.type} (-1 PA, 1 déplacement gratuit restant).`);
       }
     } else {
-      setLog(`${exp.name} se déplace vers ${targObj.type} (-${stepInfo.apSpent} PA).`);
+      const moveStreakNote = exp.consecutiveMoves === 2 ? ' (2 déplacements consécutifs)' : '';
+      setLog(`${exp.name} se déplace vers ${targObj.type} (-${stepInfo.apSpent} PA)${moveStreakNote}.`);
     }
 
     applyEnteringTileEffects(exp, targObj, dirIndex, enteredFromDir, () => {
@@ -2922,7 +2977,7 @@
   }
 
   function useOverexert() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -2957,6 +3012,7 @@
     const wasUnconscious = target.hp === 0;
     actor.ap -= cost;
     actor.sprintRemaining = 0;
+    actor.consecutiveMoves = 0;
     target.hp = Math.min(target.maxHp, target.hp + 1);
     const selfLabel = target.id === actor.id ? 'lui-même' : target.name;
     setLog(wasUnconscious
@@ -2972,7 +3028,7 @@
   }
 
   function openHealAction() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -3049,6 +3105,7 @@
   function executeClearRubbleOnTile(exp, targetTile, cost) {
     exp.ap -= cost;
     exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
     targetTile.rubble = false;
     setLog(`⛏️ ${exp.name} dégage les éboulis sur ${targetTile.type} (${targetTile.x},${targetTile.y}) (-${cost} PA).`);
     advanceIfNoApOrUnconscious();
@@ -3056,7 +3113,7 @@
   }
 
   function clearRubbleAction() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -3108,7 +3165,7 @@
   }
 
   function useHideAction() {
-    if (gameOver || placingState || runningState || directedState || isModalOrAnimationBlocking()) return;
+    if (gameOver || placingState || directedState || isModalOrAnimationBlocking()) return;
     clearMovementModes();
     const exp = getActingExplorer();
     if (!exp || !isConscious(exp)) return;
@@ -3119,6 +3176,7 @@
 
     exp.ap -= 2;
     exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
     const threshold = getSkillSuccessThreshold(exp);
     const bonus = exp.id === 'leader' ? 1 : 0;
     enqueueDiceRolls([{
@@ -3173,6 +3231,7 @@
     exp.actedThisTurn = true;
     exp.ap = 0;
     exp.sprintRemaining = 0;
+    exp.consecutiveMoves = 0;
     directedState = null;
     clearMovementModes();
 
@@ -3198,7 +3257,6 @@
       cancelDirectedAction();
       return;
     }
-    runningState = null;
     clearMovementModes();
     const exp = getActiveExplorer();
     if (!exp) return;
@@ -3242,7 +3300,7 @@
       finishCurrentExplorerTurn();
       return;
     }
-    if (exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !runningState && !placingState) {
+    if (exp.ap <= 0 && (exp.sprintRemaining || 0) <= 0 && !placingState) {
       if (!exp.overexerted) {
         setLog(`⚡ ${exp.name} n'a plus de PA : cliquez sur « Se dépasser (+1 PA) » ou « Fin du tour joueur » (Échap).`);
         return;
@@ -3297,7 +3355,6 @@
   function getNearestExplorerDistance(x, y, { requireVisible = false } = {}) {
     const candidates = explorers.filter(e => {
       if (e.escaped || e.diving || e.hp <= 0 || e.id === 'scout') return false;
-      if (grid[`${e.x},${e.y}`]?.kind === 'exit') return false;
       if (requireVisible && e.hiddenThisTurn) return false;
       return true;
     });
@@ -3332,8 +3389,7 @@
       !e.diving &&
       e.hp > 0 &&
       e.id !== 'scout' &&
-      !e.hiddenThisTurn &&
-      grid[`${e.x},${e.y}`]?.kind !== 'exit'
+      !e.hiddenThisTurn
     );
     if (candidates.length === 0) return null;
 
@@ -3430,6 +3486,7 @@
       exp.actedThisTurn = false;
       exp.overexerted = false;
       exp.sprintRemaining = 0;
+      exp.consecutiveMoves = 0;
       exp.leaderDirectUsedThisTurn = false;
       exp.ap = (!exp.escaped && exp.hp > 0) ? exp.maxAp : 0;
     });
@@ -3465,6 +3522,7 @@
             exp.hp = 0;
             exp.ap = 0;
             exp.sprintRemaining = 0;
+            exp.consecutiveMoves = 0;
             checkEndOfGameConditions();
             return 'Tombe inconscient (0 PV)';
           }
@@ -3585,20 +3643,12 @@
     const actingExp = getActingExplorer();
     const isDiverSurfacingTurn = Boolean(!gameOver && !directedState && actingExp && actingExp.diving && actingExp.hp > 0 && !actingExp.escaped);
     const effectiveAp = getEffectiveAp(actingExp);
-    const canAct = !gameOver && !isDiverSurfacingTurn && !placingState && !runningState && !swimmingMode && !crawlingMode && !demolishMode && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp);
+    const canAct = !gameOver && !isDiverSurfacingTurn && !placingState && !swimmingMode && !crawlingMode && !demolishMode && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp);
     const overexertWindow = canAct && isInOverexertWindow(actingExp);
 
-    const runTargets = (!gameOver && runningState && actingExp && isConscious(actingExp))
-      ? new Set(getValidAdjacentRunTiles(actingExp).map(t => `${t.x},${t.y}`))
-      : new Set();
-
-    const swimTargets = (!gameOver && swimmingMode && actingExp && isConscious(actingExp))
-      ? new Set(getValidAdjacentSwimTiles(actingExp).map(t => `${t.x},${t.y}`))
-      : new Set();
-
-    const crawlTargets = (!gameOver && crawlingMode && actingExp && isConscious(actingExp))
-      ? new Set(getValidAdjacentCrawlTiles(actingExp).map(t => `${t.x},${t.y}`))
-      : new Set();
+    const moveHighlightMap = (!gameOver && !placingState && !isModalOrAnimationBlocking() && actingExp && isConscious(actingExp))
+      ? getAdjacentMoveHighlightMap(actingExp)
+      : new Map();
 
     const diveTargets = isDiverSurfacingTurn
       ? new Set(getDiverResurfaceTiles().map(t => `${t.x},${t.y}`))
@@ -3611,13 +3661,11 @@
     Object.values(grid).forEach(tile => {
       const el = document.createElement('div');
       const key = `${tile.x},${tile.y}`;
-      const isRunTarg = runTargets.has(key);
-      const isSwimTarg = swimTargets.has(key);
-      const isCrawlTarg = crawlTargets.has(key);
       const isDiveTarg = diveTargets.has(key);
       const isDemolishTarg = demolishTargets.has(key);
+      const moveCls = moveHighlightMap.get(key) || '';
 
-      el.className = `tile ${isRunTarg ? 'run-target' : ''} ${isSwimTarg ? 'swim-target' : ''} ${isCrawlTarg ? 'crawl-target' : ''} ${isDiveTarg ? 'dive-target' : ''} ${isDemolishTarg ? 'demolish-target' : ''}`;
+      el.className = `tile ${moveCls} ${isDiveTarg ? 'dive-target' : ''} ${isDemolishTarg ? 'demolish-target' : ''}`;
       el.style.left = `${tile.x * TILE_SIZE - TILE_SIZE / 2}px`;
       el.style.top = `${tile.y * TILE_SIZE - TILE_SIZE / 2}px`;
 
@@ -3699,10 +3747,12 @@
     explorers.forEach((p, idx) => {
       const isCurrent = idx === activeIndex && !gameOver && !directedState;
       const isDirected = Boolean(directedState && idx === directedState.allyIdx && !gameOver);
-      const sprintSuffix = (p.sprintRemaining || 0) > 0 ? ` · Sprint x${p.sprintRemaining}` : '';
+      const sprintVal = isDirected ? getEffectiveSprintRemaining(p) : (p.sprintRemaining || 0);
+      const sprintSuffix = sprintVal > 0 ? ` · Sprint x${sprintVal}` : '';
+      const moveSuffix = (!isDirected && (p.consecutiveMoves || 0) >= 2 && p.hp > 0 && !p.escaped && !p.diving) ? ' · +1 dépl.' : '';
       const statusText = p.escaped
         ? 'SORTI'
-        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (isDirected ? 'DIRIGÉ (1 PA)' : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA${sprintSuffix}`))));
+        : (p.diving ? 'EN PLONGÉE' : (p.hp === 0 ? 'INCONSCIENT' : (isDirected ? `${getEffectiveAp(p)} PA dirigé${sprintSuffix}` : (p.actedThisTurn ? 'TERMINÉ' : `${p.ap}/${p.maxAp} PA${sprintSuffix}${moveSuffix}`))));
 
       const card = document.createElement('div');
       card.className = `explorer-card ${isCurrent ? 'active' : ''} ${isDirected ? 'directed' : ''} ${p.actedThisTurn && !isDirected ? 'done' : ''} ${p.hp === 0 ? 'unconscious' : ''} ${p.escaped ? 'escaped' : ''} ${p.diving ? 'diving' : ''}`;
@@ -3736,17 +3786,23 @@
 
     const inSpecialMode = swimmingMode || crawlingMode || demolishMode;
     document.getElementById('directed-controls').style.display = (!isDiverSurfacingTurn && directedState && !placingState && !inSpecialMode) ? 'flex' : 'none';
-    document.getElementById('normal-controls').style.display = (!isDiverSurfacingTurn && !directedState && !placingState && !runningState && !inSpecialMode) ? 'flex' : 'none';
+    document.getElementById('normal-controls').style.display = (!isDiverSurfacingTurn && !directedState && !placingState && !inSpecialMode) ? 'flex' : 'none';
     document.getElementById('placement-controls').style.display = placingState ? 'flex' : 'none';
-    document.getElementById('run-controls').style.display = runningState ? 'flex' : 'none';
     document.getElementById('swim-controls').style.display = swimmingMode ? 'flex' : 'none';
     document.getElementById('crawl-controls').style.display = crawlingMode ? 'flex' : 'none';
-    document.getElementById('dive-controls').style.display = 'none';
     document.getElementById('demolish-controls').style.display = demolishMode ? 'flex' : 'none';
 
     refreshPlacementSpecialButtons(actingExp);
 
     if (directedState && !placingState) {
+      const dirSprintBtn = document.getElementById('btn-directed-sprint');
+      if (actingExp && actingExp.id === 'medic' && directedState.directedAp >= 1 && getEffectiveSprintRemaining(actingExp) === 0) {
+        dirSprintBtn.style.display = 'inline-block';
+        dirSprintBtn.textContent = 'Sprinter (2 dépl. / 1 PA)';
+      } else {
+        dirSprintBtn.style.display = 'none';
+      }
+
       const dirSpecBtn = document.getElementById('btn-directed-special');
       if (actingExp && actingExp.id === 'bodyguard' && directedState.directedAp >= 1 && getEligibleGuardRepelTargets(actingExp).length > 0) {
         dirSpecBtn.style.display = 'inline-block';
@@ -3766,6 +3822,7 @@
     const healMinCost = (actingExp && actingExp.id === 'medic') ? 1 : 2;
     const clearCost = (actingExp && actingExp.id === 'geologist') ? 1 : 2;
 
+    const canExitNow = canStandardAction && canUseExitCaveAction(actingExp);
     const hasRopeTarget = canStandardAction && actingExp.ap >= ropeCost && getEligibleRopeTargets(actingExp).length > 0;
     const hasCrawlAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentCrawlTiles(actingExp).length > 0;
     const hasSwimAdj = canStandardAction && actingExp.ap >= 2 && getValidAdjacentSwimTiles(actingExp).length > 0;
@@ -3792,6 +3849,10 @@
         canUseSpecialBtn = false;
       }
     }
+
+    const btnExit = document.getElementById('btn-exit-cave');
+    btnExit.style.display = canExitNow ? 'inline-block' : 'none';
+    btnExit.disabled = !canExitNow;
 
     const btnSpec = document.getElementById('btn-special');
     btnSpec.textContent = specialLabel;
@@ -3820,7 +3881,6 @@
     btnSwim.style.display = hasSwimAdj ? 'inline-block' : 'none';
     btnSwim.disabled = !hasSwimAdj;
 
-    document.getElementById('btn-run').disabled = !canStandardAction || actingExp.ap < 2;
     document.getElementById('btn-overexert').disabled = !canAct || Boolean(directedState) || actingExp.overexerted;
     document.getElementById('btn-hide').disabled = !canStandardAction || actingExp.ap < 2;
     document.getElementById('btn-end-turn').disabled = !canAct || Boolean(directedState);
@@ -3927,7 +3987,7 @@
       if (directedState && !placingState) { cancelDirectedAction(); return; }
       const acting = getActingExplorer();
       const diverMustSurface = Boolean(!directedState && acting && acting.diving && acting.hp > 0 && !acting.escaped);
-      if (!gameOver && !diverMustSurface && !placingState && !runningState && !directedState) {
+      if (!gameOver && !diverMustSurface && !placingState && !directedState) {
         e.preventDefault();
         finishCurrentExplorerTurn();
       }
